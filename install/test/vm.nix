@@ -109,8 +109,7 @@ let
       };
       testScript = ''
         machine.wait_for_unit("multi-user.target")
-        for image in "${toString images}".split():
-            machine.succeed(f"podman load --quiet --input {image}")
+        machine.succeed("printf '%s\\n' ${toString images} | xargs -P 4 -n 1 podman load --quiet --input")
         status, _ = machine.execute(
             "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && set -o pipefail && "
             "SCREENS=/tmp/screens JOBS=8 python3 ${install}/test/scenarios.py ${releases} "

@@ -60,7 +60,8 @@ class Result:
 # The script arrives through a pipe, and `sh` is the shell under test.
 PIPE = 'cat "$INSTALLER" | $SHELL_UNDER_TEST -s -- "$@"'
 # The same with the terminal's settings before and after it.
-WATCHED = 'stty -g; { cat "$INSTALLER" | $SHELL_UNDER_TEST -s -- "$@"; }; s=$?; echo; stty -g; exit $s'
+# It outlives a ctrl-c, as the shell a person types in does.
+WATCHED = 'trap : INT; stty -g; { cat "$INSTALLER" | $SHELL_UNDER_TEST -s -- "$@"; }; s=$?; echo; stty -g; exit $s'
 
 
 class Box:
@@ -172,7 +173,7 @@ class Box:
         """Is the program there the release's own?"""
         sums = self.sh(
             f'd=$(mktemp -d); (curl -fsSo $d/s "$1" || wget -qO $d/s "$1") 2>/dev/null; cat $d/s; rm -r $d',
-            f"{self.host}/future/releases/download/v{version}/SHA256SUMS",
+            f"{self.host}/broken/releases/download/v{version}/SHA256SUMS",
         )
         mine = self.sh('{ sha256sum <"$1" || shasum -a 256 <"$1"; } 2>/dev/null', path).split()[0]
         if mine not in sums:

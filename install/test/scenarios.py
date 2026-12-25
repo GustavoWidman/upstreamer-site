@@ -556,7 +556,7 @@ class Visitors:
         self.thread.start()
 
     def loop(self):
-        self.said = self.box.sh(self.LOOP)
+        self.said = self.box.sh(self.LOOP, patience=600)
 
     def __exit__(self, kind, *_):
         self.box.sh("touch /tmp/enough")
@@ -569,6 +569,7 @@ class Visitors:
 # Stands in for a command that changes something, and kills the installer just before or after the
 # nth of them.
 KILLER = """#!/bin/sh
+case "${0##*/} $1" in "systemctl show" | "systemctl is-active") PATH=$REAL_PATH exec systemctl "$@" ;; esac
 n=$(($(cat "$COUNT") + 1)); echo $n >"$COUNT"
 [ "$n" != "$KILL_BEFORE" ] || { kill -9 $PPID; exit 1; }
 PATH=$REAL_PATH "${0##*/}" "$@"; s=$?

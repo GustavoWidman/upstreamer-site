@@ -365,6 +365,9 @@ find_tools() {
     die "this needs curl or wget to download upstreamer, and neither is here." \
       "install one of them with the system's package manager and run this again."
   fi
+  WGET="-T 30"
+  # the wget of busybox tries once, GNU's 20 times, with longer and longer waits
+  case $FETCH:$(wget --version 2>/dev/null </dev/null) in wget:GNU*) WGET="-T 30 -t 3" ;; esac
   has sha256sum || has shasum || has openssl ||
     die "this needs sha256sum, shasum or openssl to check the download, and none is here." \
       "install one of them with the system's package manager and run this again."
@@ -374,11 +377,11 @@ find_tools() {
 
 # get <url> <file>: HTTP is 200, 404, or 0 with the reason in REASON.
 get() {
+  # shellcheck disable=SC2086 # options
   if [ "$FETCH" = curl ]; then
-    # shellcheck disable=SC2086 # options
     HTTP=$(curl -sSL $SECURE --connect-timeout 15 --max-time 60 --retry 2 -o "$2" -w '%{http_code}' \
       "$1" 2>"$TMP/error" </dev/null) || HTTP=0
-  elif wget -T 30 -O "$2" "$1" 2>"$TMP/error" </dev/null; then HTTP=200
+  elif wget $WGET -O "$2" "$1" 2>"$TMP/error" </dev/null; then HTTP=200
   elif grep -q '[ :]404' "$TMP/error"; then HTTP=404
   else HTTP=0; fi
   case $HTTP in
@@ -395,7 +398,8 @@ find_newest() {
     address=$(curl -sSI $SECURE --connect-timeout 15 --max-time 30 --retry 2 -o /dev/null \
       -w '%{redirect_url}' "$REPO/releases/latest" 2>"$TMP/error" </dev/null)
   else
-    wget -S --spider -T 30 "$REPO/releases/latest" >"$TMP/error" 2>&1 </dev/null
+    # shellcheck disable=SC2086 # options
+    wget -S --spider $WGET "$REPO/releases/latest" >"$TMP/error" 2>&1 </dev/null
     address=$(sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' "$TMP/error" | head -n 1)
   fi
   NEWEST=${address##*/v}
@@ -485,7 +489,8 @@ download() {
     curl -fsSL $SECURE --connect-timeout 15 --speed-limit 1000 --speed-time 30 --retry 2 \
       -D "$TMP/headers" -o "$2" "$1" 2>"$TMP/error" </dev/null &
   else
-    wget -S -T 30 -O "$2" "$1" 2>"$TMP/headers" </dev/null &
+    # shellcheck disable=SC2086 # options
+    wget -S $WGET -O "$2" "$1" 2>"$TMP/headers" </dev/null &
   fi
   DOWNLOAD=$!
   if [ "$FANCY" = yes ] && [ "$COLUMNS_HERE" -ge 50 ]; then
@@ -543,6 +548,14 @@ on_systemd() { [ -d /run/systemd/system ] && has systemctl; }
 # The first line of a receipt that starts with "<key>=".
 receipt() { sed -n "s|^$2=||p" "$1/receipt" 2>/dev/null | head -n 1; }
 
+# One file under two names? /usr/local/sbin is a link to bin on some distributions.
+same_file() {
+  [ "$1" = "$2" ] || {
+    [ -e "$1" ] && [ "${1##*/}" = "${2##*/}" ] &&
+      [ "$(cd -P "${1%/*}/" 2>/dev/null && pwd)" = "$(cd -P "${2%/*}/" 2>/dev/null && pwd)" ]
+  }
+}
+
 real_path() { readlink -f "$1" 2>/dev/null || printf '%s' "$1"; }
 
 # FOUND is the program on this machine, or empty; SHARE is where the receipt that names it is, and
@@ -560,8 +573,10 @@ find_installed() {
   if [ -n "$FOUND" ]; then
     case $(real_path "$FOUND") in /nix/store/*) NIX=yes; return ;; esac
   fi
+  if [ -n "$FOUND" ] && same_file "$FOUND" "$EVERYONE/upstreamer"; then FOUND=$EVERYONE/upstreamer; fi
   for share in "$SYSTEM_SHARE" "$USER_SHARE"; do
     program=$(receipt "$share" program)
+    if [ -n "$program" ] && [ -n "$FOUND" ] && same_file "$FOUND" "$program"; then FOUND=$program; fi
     if [ -z "$program" ]; then
       # a run that died before it wrote the receipt left its directory
       if [ -z "$FOUND" ] && [ -d "$share" ]; then SHARE=$share LEFTOVER=$share; fi
@@ -595,7 +610,7 @@ find_service() {
   if [ -z "$CONFIG" ] && [ -e "$ETC/config.toml" ]; then CONFIG=$ETC/config.toml; fi
 }
 
-serves_found() { [ "$SERVICE" != none ] && [ "$SERVICE_PROGRAM" = "$FOUND" ]; }
+serves_found() { [ "$SERVICE" != none ] && same_file "$SERVICE_PROGRAM" "$FOUND"; }
 
 # FOUND_VERSION, or empty for a program that is no release.
 find_version() {
@@ -683,7 +698,7 @@ set_place() {
     SCOPE=system SHARE=$SYSTEM_SHARE
   else SCOPE=user SHARE=$USER_SHARE; fi
   other=$(receipt "$SHARE" program)
-  if [ -n "$other" ] && [ "$other" != "$PROGRAM" ] && [ -e "$other" ]; then
+  if [ -n "$other" ] && [ -e "$other" ] && ! same_file "$other" "$PROGRAM"; then
     die "this script already installed upstreamer at $(short "$other")." \
       "to have it in $(short "$PLACE") instead, remove that one first: $AGAIN uninstall"
   fi
@@ -927,11 +942,11 @@ taken() {
 ensure_service() {
   UNIT=/etc/systemd/system/upstreamer.service PORT=
   gap
-  if [ "$SERVICE" = running ] && [ "$SERVICE_PROGRAM" = "$PROGRAM" ]; then
+  if [ "$SERVICE" = running ] && same_file "$SERVICE_PROGRAM" "$PROGRAM"; then
     say "the service is already running."
     return
   fi
-  if [ "$SERVICE" != none ] && [ "$SERVICE_PROGRAM" != "$PROGRAM" ]; then
+  if [ "$SERVICE" != none ] && ! same_file "$SERVICE_PROGRAM" "$PROGRAM"; then
     die "there is a service called upstreamer already, and it runs $SERVICE_PROGRAM." \
       "this script did not make it, so it was left as it is."
   fi
@@ -992,9 +1007,10 @@ ensure_service() {
 # --- the last words --------------------------------------------------------------------------
 
 path_advice() {
+  first=$(PATH=$USER_PATH command -v upstreamer)
+  if [ -n "$first" ] && same_file "$first" "$PROGRAM"; then return; fi
   case :$USER_PATH: in *:"$PLACE":*)
-    first=$(PATH=$USER_PATH command -v upstreamer)
-    if [ -n "$first" ] && [ "$first" != "$PROGRAM" ] && [ "$DRY" != yes ]; then
+    if [ -n "$first" ]; then
       gap
       say "note: typing upstreamer runs $(short "$first"), which comes first in your PATH."
     fi
@@ -1036,7 +1052,7 @@ farewell() {
   gap
   say "next:"
   gap
-  if [ "$SERVICE" = running ] && [ "$SERVICE_PROGRAM" = "$PROGRAM" ]; then
+  if [ "$SERVICE" = running ] && same_file "$SERVICE_PROGRAM" "$PROGRAM"; then
     root="${ROOT_NAME:+$ROOT_NAME }"
     if [ "$USER_ID" = 0 ]; then root=; fi
     port=${PORT:-80}
