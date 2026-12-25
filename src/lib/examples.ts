@@ -3,9 +3,17 @@
  * they belong to: to check it, and to open it in the playground.
  */
 
-/** The keys a config has beside `sites`, as they begin a line. */
-const TOP_LEVEL =
-  /^(version|workers|listen|http3|timeouts|limits|trustedProxies|acme)\b[\w.]*\s*=|^\[(listen|timeouts|limits|trustedProxies|acme)\]/m;
+/** The keys a config has beside `sites`. */
+const TOP_LEVEL = "version|workers|listen|http3|timeouts|limits|trustedProxies|acme";
+const TOP_LEVEL_KEY = new RegExp(`^(${TOP_LEVEL})\\b[\\w.]*\\s*=`, "m");
+const TOP_LEVEL_TABLE = new RegExp(`^\\[(${TOP_LEVEL})\\]`, "m");
+
+/** Whether an example sets a top-level key. A bare key is one only before the first table header. */
+function setsTopLevel(text: string): boolean {
+  const header = text.search(/^\[/m);
+  const bare = header === -1 ? text : text.slice(0, header);
+  return TOP_LEVEL_KEY.test(bare) || TOP_LEVEL_TABLE.test(text);
+}
 
 const SITE = `[[sites]]
 name = "example"
@@ -26,7 +34,7 @@ export function wholeConfig(example: string): string {
   const text = `${example.trim()}\n`;
   if (VERSION.test(text)) return text;
   if (ANY_SITE.test(text)) return `version = 1\n\n${text}`;
-  if (TOP_LEVEL.test(text)) {
+  if (setsTopLevel(text)) {
     return `version = 1\n${text}\n${SITE}routes = [{ respond = { body = "hello\\n" } }]\n`;
   }
   const routed = /^routes\s*=|^\[\[sites\.routes\]\]/m.test(text);
@@ -44,11 +52,12 @@ export interface Example {
 /** The TOML examples of a Markdown page. ```` ```toml error ```` marks one that shows a mistake. */
 export function examplesOf(markdown: string): Example[] {
   const examples: Example[] = [];
-  for (const match of markdown.matchAll(/^```toml([^\n]*)\n([\s\S]*?)^```/gm)) {
+  for (const match of markdown.matchAll(/^( *)```toml([^\n]*)\n([\s\S]*?)^\1```/gm)) {
+    const [, indent = "", meta = "", text = ""] = match;
     examples.push({
       line: markdown.slice(0, match.index).split("\n").length + 1,
-      text: match[2] ?? "",
-      expect: /\berror\b/.test(match[1] ?? "") ? "error" : "ok",
+      text: text.replaceAll(new RegExp(`^${indent}`, "gm"), ""),
+      expect: /\berror\b/.test(meta) ? "error" : "ok",
     });
   }
   return examples;
