@@ -27,9 +27,15 @@
       imports = [ devshell.flakeModule ];
 
       perSystem =
-        { pkgs, lib, ... }:
+        {
+          pkgs,
+          lib,
+          system,
+          ...
+        }:
         let
           release = pkgs.callPackage ./nix/release.nix { };
+          toolchain = import ./nix/toolchain.nix { inherit upstreamer system; };
         in
         {
           packages = { inherit release; };
@@ -46,16 +52,23 @@
 
           devshells.default = {
             packages = with pkgs; [
-              bun
               binaryen
-              shellcheck
-              wasm-bindgen-cli
+              brotli
+              bun
+              curl
               release
+              shellcheck
+              toolchain
+              wasm-bindgen-cli
             ];
             env = [
               {
                 name = "UPSTREAMER_SRC";
                 value = "${upstreamer}";
+              }
+              {
+                name = "UPSTREAMER_BIN";
+                value = lib.getExe release;
               }
             ];
             motd = "";
