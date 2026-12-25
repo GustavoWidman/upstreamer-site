@@ -1,0 +1,790 @@
+//! Broken and doubtful configs, one per kind of mistake the program knows.
+
+use super::site;
+use serde_json::{Value, json};
+
+pub struct Case {
+    pub name: String,
+    /// `toml` or `json`.
+    pub format: &'static str,
+    pub text: String,
+    /// Files beside the config. `@dir@` in the config and in these is their directory.
+    pub files: Vec<(&'static str, String)>,
+}
+
+fn case(name: &str, format: &'static str, text: impl Into<String>) -> Case {
+    Case {
+        name: name.to_owned(),
+        format,
+        text: text.into(),
+        files: Vec::new(),
+    }
+}
+
+/// Every case. Most are written as the document of a config, and tried in both syntaxes.
+pub fn cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    for (name, document) in documents() {
+        let json = serde_json::to_string_pretty(&document).unwrap();
+        let toml = upstreamer_playground::convert(&json, "json");
+        if let Some(toml) = toml["text"].as_str() {
+            cases.push(case(name, "toml", toml));
+        }
+        cases.push(case(name, "json", json));
+    }
+    cases.extend(texts());
+    cases.extend(included());
+    cases
+}
+
+/// Texts that are no documents, or whose spelling is the mistake.
+fn texts() -> Vec<Case> {
+    let site = "version = 1\n\n[[sites]]\nname = \"a\"\nhosts = [\"a.example\"]\n";
+    vec![
+        case("an empty file", "toml", ""),
+        case("an empty json file", "json", ""),
+        case(
+            "a table without its bracket",
+            "toml",
+            "version = 1\n[[sites]\n",
+        ),
+        case(
+            "a string without its quote",
+            "toml",
+            "version = 1\nname = \"a\n",
+        ),
+        case(
+            "a key twice",
+            "toml",
+            "version = 1\nversion = 1\nsites = []\n",
+        ),
+        case(
+            "a table twice",
+            "toml",
+            "version = 1\nsites = []\n[listen]\n[listen]\n",
+        ),
+        case(
+            "a time without a zone",
+            "toml",
+            format!("{site}\n[[sites.routes]]\nwhen.after = 2026-12-01T00:00:00\nerror = 404\n"),
+        ),
+        case(
+            "a number that is none",
+            "toml",
+            "version = nan\nsites = []\n",
+        ),
+        case(
+            "a trailing comma",
+            "json",
+            "{\"version\": 1, \"sites\": [],}",
+        ),
+        case(
+            "text after the document",
+            "json",
+            "{\"version\": 1, \"sites\": []} x",
+        ),
+        case("an open object", "json", "{\"version\": 1,\n \"sites\": ["),
+        case(
+            "a control byte in a string",
+            "json",
+            "{\"version\": 1, \"sites\": [\"\u{1}\"]}",
+        ),
+        case("nested too deep", "json", "[".repeat(200)),
+        case(
+            "nested too deep",
+            "toml",
+            format!("a = {}", "[".repeat(200)),
+        ),
+        case("a list for a document", "json", "[]"),
+        case(
+            "letters beyond ASCII",
+            "toml",
+            format!(
+                "{site}\n# é ü 漢字\n[[sites.routes]]\nname = \"é\"\nrespond = {{ stauts = 1 }}\n"
+            ),
+        ),
+        case(
+            "a header block after its step",
+            "toml",
+            format!(
+                "{site}\n[[sites.routes]]\nname = \"api\"\n[sites.routes.when]\npath = \"api/*\"\n\
+             [sites.routes.proxy]\nto = \"http://127.0.0.1:1/x\"\n"
+            ),
+        ),
+    ]
+}
+
+fn included() -> Vec<Case> {
+    let main = site(json!([{ "name": "in", "include": "@dir@/part.json" }, { "error": 410 }]));
+    let with = |name: &str, part: &str| Case {
+        files: vec![("part.json", part.to_owned())],
+        ..case(name, "json", serde_json::to_string_pretty(&main).unwrap())
+    };
+    let mut cases = vec![
+        with(
+            "a fragment that is right",
+            r#"{"fragment":1,"routes":[{"set":{"a":"1"}}]}"#,
+        ),
+        with(
+            "a fragment of another version",
+            r#"{"fragment":2,"routes":[]}"#,
+        ),
+        with("a fragment with a typo", "{\"fragment\":1,\n\"routs\":[]}"),
+        with("a fragment that is no document", "{\"fragment\":1,"),
+        with(
+            "a mistake in a fragment",
+            r#"{"fragment":1,"routes":[{"name":"x","rewrite":"{nope}"}]}"#,
+        ),
+        with(
+            "an include of itself",
+            r#"{"fragment":1,"routes":[{"include":"@dir@/part.json"}]}"#,
+        ),
+        with(
+            "a fragment that always answers",
+            r#"{"fragment":1,"routes":[{"error":404},{"error":403}]}"#,
+        ),
+        with(
+            "a header in the site and its fragment",
+            r#"{"fragment":1,"headers":{"X-A":"1","x-a":"2"},"routes":[]}"#,
+        ),
+        with(
+            "error routes in a fragment",
+            r#"{"fragment":1,"routes":[],"errors":[{"status":[200],"routes":[{"limit":{"rate":"1/s"}}]}]}"#,
+        ),
+    ];
+    let toml = site(json!([{ "include": "@dir@/part.toml", "when": { "path": "/x" } }]));
+    cases.push(Case {
+        files: vec![(
+            "part.toml",
+            "fragment = 1\n\n[[routes]]\nname = \"deep\"\nerror = 200\n".to_owned(),
+        )],
+        ..case("a mistake in a toml fragment", "json", toml.to_string())
+    });
+    cases
+}
+
+/// A config of one TLS site.
+fn tls(tls: Value) -> Value {
+    json!({
+        "version": 1,
+        "sites": [{ "name": "a", "hosts": ["a.example"], "tls": tls }],
+    })
+}
+
+fn proxy(proxy: Value) -> Value {
+    site(json!([{ "name": "p", "proxy": proxy }]))
+}
+
+fn documents() -> Vec<(&'static str, Value)> {
+    let answer = json!({ "error": 404 });
+    let when = |when: Value| site(json!([{ "when": when, "error": 404 }, { "error": 404 }]));
+    let limit = |limit: Value| site(json!([{ "limit": limit }, { "error": 404 }]));
+    let top = |key: &str, value: Value| {
+        let mut config = site(json!([{ "error": 404 }]));
+        config[key] = value;
+        config
+    };
+    let sites = |sites: Value| json!({ "version": 1, "sites": sites });
+    let kube = |source: Value| proxy(json!({ "to": { "kubernetes": source } }));
+    let two = json!(["http://127.0.0.1:1", "http://127.0.0.1:2"]);
+    vec![
+        // The document.
+        ("no version", json!({ "sites": [] })),
+        ("another version", json!({ "version": 2, "sites": [] })),
+        ("no sites", json!({ "version": 1 })),
+        ("an unknown key", top("sties", json!([]))),
+        (
+            "a version that is a string",
+            json!({ "version": "1", "sites": [] }),
+        ),
+        ("too many workers", top("workers", json!(70000))),
+        (
+            "an address without a port",
+            top("listen", json!({ "http": ["0.0.0.0"] })),
+        ),
+        (
+            "too many header fields",
+            top("limits", json!({ "maxHeaderFields": 257 })),
+        ),
+        (
+            "a duration without a unit",
+            top("timeouts", json!({ "header": "10" })),
+        ),
+        (
+            "a duration that is a number",
+            top("timeouts", json!({ "keepAlive": 10 })),
+        ),
+        // Sites.
+        ("a site without a name", sites(json!([{ "hosts": ["a"] }]))),
+        (
+            "a site without hosts",
+            sites(json!([{ "name": "a", "hosts": [] }])),
+        ),
+        (
+            "a host with a port",
+            sites(json!([{ "name": "a", "hosts": ["a.example:80"] }])),
+        ),
+        (
+            "a star inside a host",
+            sites(json!([{ "name": "a", "hosts": ["a.*.example"] }])),
+        ),
+        (
+            "a host on two sites",
+            sites(json!([
+                { "name": "a", "hosts": ["a.example"], "routes": [answer] },
+                { "name": "b", "hosts": ["b.example", "A.example"], "routes": [answer] },
+            ])),
+        ),
+        (
+            "a host on a site and a redirect",
+            sites(json!([
+                { "name": "a", "hosts": ["a.example"], "tls": { "cert": "/c", "key": "/k" } },
+                { "name": "b", "hosts": ["a.example"], "routes": [answer] },
+            ])),
+        ),
+        (
+            "a relative access log",
+            sites(json!([
+                { "name": "a", "hosts": ["a"], "accessLog": "access.log" },
+            ])),
+        ),
+        (
+            "a framing header",
+            sites(json!([
+                { "name": "a", "hosts": ["a"], "headers": { "Transfer-Encoding": "chunked" } },
+            ])),
+        ),
+        (
+            "a header name with a space",
+            sites(json!([
+                { "name": "a", "hosts": ["a"], "headers": { "X A": "1" } },
+            ])),
+        ),
+        (
+            "a header that is true",
+            sites(json!([
+                { "name": "a", "hosts": ["a"], "headers": { "X-A": true } },
+            ])),
+        ),
+        (
+            "a header value with a line feed",
+            sites(json!([
+                { "name": "a", "hosts": ["a"], "headers": { "X-A": "1\n2" } },
+            ])),
+        ),
+        (
+            "a list for a host",
+            sites(json!([{ "name": "a", "hosts": "a.example" }])),
+        ),
+        // TLS.
+        ("tls without a certificate", tls(json!({}))),
+        ("tls without a key", tls(json!({ "cert": "/c" }))),
+        (
+            "tls with files and acme",
+            tls(json!({
+                "cert": "/c", "key": "/k", "acme": { "email": "a@a.example" },
+            })),
+        ),
+        (
+            "a preload without a year",
+            tls(json!({
+                "cert": "/c", "key": "/k", "hsts": { "preload": true },
+            })),
+        ),
+        (
+            "an hsts that is a number",
+            tls(json!({ "cert": "/c", "key": "/k", "hsts": 1 })),
+        ),
+        (
+            "acme without an address",
+            tls(json!({ "acme": { "email": "nobody" } })),
+        ),
+        (
+            "acme with a relative directory",
+            tls(json!({
+                "acme": { "email": "a@a.example", "directory": "example.com" },
+            })),
+        ),
+        (
+            "acme with an unknown challenge",
+            tls(json!({
+                "acme": { "email": "a@a.example", "challenge": "dns-01" },
+            })),
+        ),
+        (
+            "acme for a wildcard",
+            sites(json!([{
+                "name": "a", "hosts": ["*.a.example"], "tls": { "acme": { "email": "a@a.example" } },
+            }])),
+        ),
+        (
+            "acme for an address",
+            sites(json!([{
+                "name": "a", "hosts": ["192.0.2.1"], "tls": { "acme": { "email": "a@a.example" } },
+            }])),
+        ),
+        (
+            "acme without an http address",
+            json!({
+                "version": 1, "listen": { "http": [] },
+                "sites": [{
+                    "name": "a", "hosts": ["a.example"], "tls": { "acme": { "email": "a@a.example" } },
+                }],
+            }),
+        ),
+        (
+            "acme with a relative state directory",
+            json!({
+                "version": 1, "acme": { "stateDirectory": "state" },
+                "sites": [{
+                    "name": "a", "hosts": ["a.example"], "tls": { "acme": { "email": "a@a.example" } },
+                }],
+            }),
+        ),
+        (
+            "two sites with one certificate name",
+            json!({
+                "version": 1,
+                "sites": [
+                    {
+                        "name": "a", "hosts": ["a.example"], "listen": ["127.0.0.1:1"],
+                        "tls": { "acme": { "email": "a@a.example" } },
+                    },
+                    {
+                        "name": "b", "hosts": ["a.example", "b.example"], "listen": ["127.0.0.1:2"],
+                        "tls": { "acme": { "email": "a@a.example" } },
+                    },
+                ],
+            }),
+        ),
+        // Trusted proxies.
+        (
+            "no trusted proxy",
+            top(
+                "trustedProxies",
+                json!({ "from": [], "header": "X-Real-IP" }),
+            ),
+        ),
+        (
+            "bits past a prefix",
+            top(
+                "trustedProxies",
+                json!({
+                    "from": ["cloudflare", "10.0.0.1/8", "x"], "header": "X-Real-IP",
+                }),
+            ),
+        ),
+        (
+            "a prefix that is too long",
+            top(
+                "trustedProxies",
+                json!({
+                    "from": ["10.0.0.0/40"], "header": "Forwarded",
+                }),
+            ),
+        ),
+        (
+            "every peer trusted",
+            top(
+                "trustedProxies",
+                json!({
+                    "from": ["0.0.0.0/0"], "header": "X-Forwarded-For",
+                }),
+            ),
+        ),
+        // Steps.
+        ("a step without an action", site(json!([{ "name": "x" }]))),
+        (
+            "a step with two actions",
+            site(json!([{ "error": 404, "rewrite": "/" }])),
+        ),
+        (
+            "a misspelt action",
+            site(json!([{ "proxi": "http://127.0.0.1:1" }])),
+        ),
+        (
+            "a step after one that answers",
+            site(json!([
+                { "name": "all", "respond": { "body": "x" } }, { "error": 404 },
+            ])),
+        ),
+        (
+            "a firstOf after its fallback",
+            site(json!([
+                { "firstOf": [{ "set": { "a": "1" } }, { "when": { "path": "/a" }, "error": 404 }] },
+            ])),
+        ),
+        (
+            "a var without a name",
+            site(json!([{ "set": { "": "1" } }])),
+        ),
+        (
+            "a var nobody set",
+            site(json!([
+                { "headers": { "X-A": "{vars.a}" } }, { "set": { "a": "{vars.a}" } }, { "error": 404 },
+            ])),
+        ),
+        (
+            "a rewrite to no path",
+            site(json!([{ "rewrite": "index.html" }])),
+        ),
+        (
+            "a prefix that is a pattern",
+            site(json!([{ "stripPrefix": "/api/*" }])),
+        ),
+        (
+            "tryFiles without a path",
+            site(json!([{ "tryFiles": { "root": "/srv", "paths": [] } }])),
+        ),
+        (
+            "a relative root",
+            site(json!([{ "files": { "root": "srv" } }])),
+        ),
+        (
+            "an etag sidecar without its dot",
+            site(json!([
+                { "files": { "root": "/srv", "etagSidecar": "etag" } },
+            ])),
+        ),
+        (
+            "an index with a slash",
+            site(json!([
+                { "files": { "root": "/srv", "index": ["a/index.html"] } },
+            ])),
+        ),
+        (
+            "an unknown encoding",
+            site(json!([{ "encode": ["deflate"] }])),
+        ),
+        (
+            "a status out of range",
+            site(json!([{ "respond": { "status": 199 } }])),
+        ),
+        (
+            "a redirect that is none",
+            site(json!([{ "redirect": { "to": "/a", "status": 200 } }])),
+        ),
+        (
+            "a redirect to nowhere",
+            site(json!([{ "redirect": { "to": "", "status": 302 } }])),
+        ),
+        (
+            "a redirect without a status",
+            site(json!([{ "redirect": { "to": "/a" } }])),
+        ),
+        ("an error that is none", site(json!([{ "error": 302 }]))),
+        (
+            "a relative include",
+            site(json!([{ "include": "part.json" }])),
+        ),
+        (
+            "an error route for a success",
+            json!({
+                "version": 1,
+                "sites": [{
+                    "name": "a", "hosts": ["a"],
+                    "errors": [{ "status": [404, 200], "routes": [{ "error": 404 }] }],
+                }],
+            }),
+        ),
+        // Templates.
+        ("a brace alone", site(json!([{ "rewrite": "/}" }]))),
+        ("a brace left open", site(json!([{ "rewrite": "/{path" }]))),
+        (
+            "an unknown placeholder",
+            site(json!([{ "respond": { "body": "{hots}" } }])),
+        ),
+        (
+            "a placeholder without its key",
+            site(json!([{ "respond": { "body": "{query.}" } }])),
+        ),
+        (
+            "a header placeholder that is none",
+            site(json!([
+                { "respond": { "body": "{header.a b}" } },
+            ])),
+        ),
+        (
+            "a group without a regex",
+            site(json!([{ "rewrite": "/{re.1}" }])),
+        ),
+        (
+            "a group the regex lacks",
+            site(json!([
+                { "when": { "pathRegex": "^/(a)" }, "rewrite": "/{re.2}" },
+            ])),
+        ),
+        (
+            "a group of two regexes",
+            site(json!([{
+                "when": { "pathRegex": "^/(a)", "value": "{host}", "regex": "(b)" },
+                "rewrite": "/{re.1}",
+            }])),
+        ),
+        (
+            "a group that is no number",
+            site(json!([{ "rewrite": "/{re.x}" }])),
+        ),
+        (
+            "an error outside its route",
+            site(json!([
+                { "respond": { "body": "{err.status_code}" } },
+            ])),
+        ),
+        // Matchers.
+        (
+            "a path without its slash",
+            when(json!({ "path": ["/ok", "api/*"] })),
+        ),
+        (
+            "a regex that is broken",
+            when(json!({ "pathRegex": "^/(a" })),
+        ),
+        (
+            "a regex with a look-ahead",
+            when(json!({ "headerRegex": { "Accept": "(?=x)" } })),
+        ),
+        ("a method with a space", when(json!({ "method": "GET /" }))),
+        (
+            "a header matcher that is no name",
+            when(json!({ "header": { "a b": "c" } })),
+        ),
+        ("a value without a test", when(json!({ "value": "{host}" }))),
+        ("a test without a value", when(json!({ "in": ["a"] }))),
+        (
+            "a value with two tests",
+            when(json!({ "value": "{host}", "in": ["a"], "regex": "a" })),
+        ),
+        (
+            "a matcher that never holds",
+            when(json!({ "value": "a", "in": ["b"] })),
+        ),
+        (
+            "a time that is none",
+            when(json!({ "after": "2026-13-01T00:00:00Z" })),
+        ),
+        ("an unknown matcher", when(json!({ "paths": "/a" }))),
+        (
+            "a mistake deep in a matcher",
+            when(json!({
+                "any": [{ "path": "/a" }, { "none": [{ "all": [{ "path": "b" }] }] }],
+            })),
+        ),
+        // Limits.
+        ("a rate without a unit", limit(json!({ "rate": "10" }))),
+        ("a rate of nothing", limit(json!({ "rate": "0/s" }))),
+        (
+            "a rate beyond counting",
+            limit(json!({ "rate": "4000000/s" })),
+        ),
+        (
+            "a burst of nothing",
+            limit(json!({ "rate": "1/s", "burst": 0 })),
+        ),
+        (
+            "a burst of months",
+            limit(json!({ "rate": "1/h", "burst": 721 })),
+        ),
+        (
+            "too many keys",
+            limit(json!({ "rate": "1/s", "keys": 16777217 })),
+        ),
+        (
+            "a key that reads a group",
+            limit(json!({ "rate": "1/s", "key": "{re.1}" })),
+        ),
+        (
+            "a key that is empty",
+            limit(json!({ "rate": "1/s", "key": "" })),
+        ),
+        (
+            "a limit in an error route",
+            json!({
+                "version": 1,
+                "sites": [{
+                    "name": "a", "hosts": ["a"],
+                    "errors": [{ "routes": [{ "limit": { "rate": "1/s" } }] }],
+                }],
+            }),
+        ),
+        // Metrics.
+        ("metrics anyone can read", site(json!([{ "metrics": {} }]))),
+        (
+            "metrics behind a limit",
+            sites(json!([{
+                "name": "m", "hosts": ["*"], "listen": ["127.0.0.1:9100"],
+                "routes": [{ "limit": { "rate": "1/s", "key": "all" } }, { "metrics": {} }],
+            }])),
+        ),
+        (
+            "metrics with an option",
+            site(json!([{ "metrics": { "path": "/metrics" } }])),
+        ),
+        // Origins.
+        ("an origin without a scheme", proxy(json!("127.0.0.1:80"))),
+        (
+            "an origin with a path",
+            proxy(json!("http://127.0.0.1:80/api")),
+        ),
+        ("an origin with a user", proxy(json!("http://u@127.0.0.1"))),
+        ("an origin on port 0", proxy(json!("http://a:0"))),
+        (
+            "an origin that is no address",
+            proxy(json!("http://[zz]:1")),
+        ),
+        (
+            "an unknown proxy key",
+            proxy(json!({ "to": "http://127.0.0.1:1", "weight": 1 })),
+        ),
+        ("a proxy to nobody", proxy(json!({ "to": [] }))),
+        (
+            "an origin twice",
+            proxy(json!({ "to": ["http://a:1", "http://a:1"] })),
+        ),
+        (
+            "weights of nothing",
+            proxy(json!({ "to": [{ "url": "http://a:1", "weight": 0 }] })),
+        ),
+        (
+            "a weight that is too large",
+            proxy(json!({
+                "to": [{ "url": "http://a:1", "weight": 65535 }, "http://a:2"],
+            })),
+        ),
+        (
+            "a balance for one origin",
+            proxy(json!({ "to": "http://a:1", "balance": "p2c" })),
+        ),
+        (
+            "an unknown balance",
+            proxy(json!({ "to": two, "balance": "random" })),
+        ),
+        (
+            "a hash that reads an error",
+            proxy(json!({
+                "to": two, "balance": { "hash": "{err.status_code}" },
+            })),
+        ),
+        (
+            "a fail status that is none",
+            proxy(json!({ "to": two, "failStatuses": [502, 700] })),
+        ),
+        (
+            "a cooldown of nothing",
+            proxy(json!({
+                "to": two, "health": { "passive": { "cooldown": "0s" } },
+            })),
+        ),
+        (
+            "a probe without its slash",
+            proxy(json!({
+                "to": two, "health": { "active": { "path": "health" } },
+            })),
+        ),
+        (
+            "a probe with every mistake",
+            proxy(json!({
+                "to": two,
+                "health": { "active": {
+                    "path": "/h", "host": "a b", "interval": "10ms", "timeout": "1ms",
+                    "expect": [], "healthyAfter": 0, "unhealthyAfter": 0,
+                } },
+            })),
+        ),
+        (
+            "a probe that expects no status",
+            proxy(json!({
+                "to": two, "health": { "active": { "path": "/h", "expect": [99] } },
+            })),
+        ),
+        (
+            "tlsSkipVerify over http",
+            proxy(json!({
+                "to": "http://a:1", "tlsSkipVerify": true,
+            })),
+        ),
+        (
+            "one origin with two idle timeouts",
+            site(json!([
+                { "when": { "path": "/a" }, "proxy": {
+                    "to": "http://a:1", "timeouts": { "idle": "1s" },
+                } },
+                { "proxy": { "to": "http://a:1", "timeouts": { "idle": "2s" } } },
+            ])),
+        ),
+        (
+            "one origin with two probes",
+            site(json!([
+                { "when": { "path": "/a" }, "proxy": {
+                    "to": "http://a:1", "health": { "active": { "path": "/a" } },
+                } },
+                { "proxy": { "to": "http://a:1", "health": { "active": { "path": "/b" } } } },
+            ])),
+        ),
+        // Kubernetes.
+        (
+            "an unknown source",
+            proxy(json!({ "to": { "consul": {} } })),
+        ),
+        (
+            "a source without a namespace",
+            kube(json!({ "namespace": "", "service": "a", "port": 80 })),
+        ),
+        (
+            "a source without a service",
+            kube(json!({ "namespace": "a", "port": 80 })),
+        ),
+        (
+            "a source with both",
+            kube(json!({
+                "namespace": "a", "service": "b", "selector": "c=d", "port": 80,
+            })),
+        ),
+        (
+            "a source on port 0",
+            kube(json!({ "namespace": "a", "service": "b", "port": 0 })),
+        ),
+        (
+            "a source of another scheme",
+            kube(json!({
+                "namespace": "a", "service": "b", "port": "web", "scheme": "h2c",
+            })),
+        ),
+        (
+            "a server name over http",
+            kube(json!({
+                "namespace": "a", "service": "b", "port": "web", "serverName": "b.example",
+            })),
+        ),
+        (
+            "a probe of a selector",
+            proxy(json!({
+                "to": { "kubernetes": { "namespace": "a", "selector": "app=b", "port": "web" } },
+                "health": { "active": { "path": "/h" } },
+            })),
+        ),
+        (
+            "a source that is right",
+            kube(json!({
+                "namespace": "a", "service": "b", "port": "web", "scheme": "https",
+                "serverName": "b.example",
+            })),
+        ),
+        // Several at once, and none.
+        (
+            "mistakes in three places",
+            json!({
+                "version": 1,
+                "sites": [
+                    { "name": "a", "hosts": ["a:1"], "routes": [{ "error": 1 }] },
+                    { "name": "b", "hosts": [], "routes": [
+                        { "name": "outer", "routes": [{ "name": "inner", "firstOf": [
+                            { "when": { "path": "x" }, "rewrite": "y" },
+                        ] }] },
+                    ] },
+                ],
+            }),
+        ),
+        ("nothing to serve", json!({ "version": 1, "sites": [] })),
+    ]
+}
