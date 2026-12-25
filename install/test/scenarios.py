@@ -1,6 +1,6 @@
 """The scenarios of install.sh, each in a box of its own and many at once.
 
-    scenarios.py <directory of releases> [--containers podman <tools>] [name...]
+    scenarios.py <directory of releases> [--containers podman <tools>] [prefix of a name...]
 
 Without --containers they run on this machine, each in a throwaway home, and only those that stay
 inside one. With it they run in containers of the images in IMAGES; <tools> holds static programs
@@ -21,7 +21,7 @@ from pathlib import Path
 import host as stand_in
 from box import CTRL_C, DOWN, ENTER, ESC, SCRIPT, UP, Container, Failed, Here
 
-HOME, MACHINE, SERVICE = [], [], []
+HOME, MACHINE, SERVICE, SUDOER, DOER = [], [], [], [], []
 
 
 def home(run):
@@ -39,6 +39,18 @@ def machine(run):
 def service(run):
     """Needs a container that systemd runs."""
     SERVICE.append(run)
+    return run
+
+
+def sudoer(run):
+    """Needs an image with sudo, and a user who may use it with the password "swim"."""
+    SUDOER.append(run)
+    return run
+
+
+def doer(run):
+    """A user who may use doas without a password, where systemd runs."""
+    DOER.append(run)
     return run
 
 
@@ -216,7 +228,7 @@ def nix_keeps_its_own(box):
 
 @home
 def the_menu_installs(box):
-    result = box.play(("this installs upstreamer 0.13.1", ENTER), save="install-menu", env=no_root(box))
+    result = box.play(("this installs upstreamer 0.13.1", ENTER), save="install-menu")
     result.ok("~/.local/bin", "upstreamer 0.13.1 is installed")
     box.is_version("0.13.1", f"{box.bin}/upstreamer")
 
@@ -274,18 +286,18 @@ def the_wizard_moves_to_a_version(box):
 @home
 def the_wizard_removes(box):
     box.install().ok()
-    result = box.play(("it is the newest version", ["j", ENTER]), ("remove upstreamer from", [DOWN, ENTER]),
+    result = box.play(("it is the newest version", ["j", ENTER]), ("?", [DOWN, ENTER]),
                       ("another version", "q"))  # fmt: skip
     result.ok("nothing was changed")
     box.has(f"{box.bin}/upstreamer")
-    result = box.play(("it is the newest version", ["j", ENTER]), ("remove upstreamer from", ENTER), save="uninstall")
+    result = box.play(("it is the newest version", ["j", ENTER]), ("?", ENTER), save="uninstall")
     result.ok("upstreamer is removed")
     nothing_left(box)
 
 
 @home
 def plain_terminals_get_numbers(box):
-    env = {"TERM": "dumb", **no_root(box)}
+    env = {"TERM": "dumb"}
     result = box.play(("a number, or enter for 1", "9\r"), ("a number from 1 to", "\r"), env=env, save="numbers")
     result.ok("upstreamer 0.13.1 is installed")
     if "\x1b" in result.raw:
@@ -304,8 +316,29 @@ def an_interrupt_leaves_nothing(box):
 
 
 @home
-def survives_being_killed_anywhere(box):
-    killed_anywhere(box, [], f"{box.bin}/upstreamer")
+def survives_being_killed_before_any_step(box):
+    killed_anywhere(box, "KILL_BEFORE", [], f"{box.bin}/upstreamer")
+
+
+@home
+def survives_being_killed_after_any_step(box):
+    killed_anywhere(box, "KILL_AFTER", [], f"{box.bin}/upstreamer")
+
+
+def the_real_releases(box):
+    """From github itself: the redirect to the newest, its checksums, its programs and its feed."""
+    program = f"{box.bin}/upstreamer"
+    box.install("--version", "0.13.0", host=None).ok("0.13.0 is installed").never("not from github")
+    box.is_version("0.13.0", program)
+    box.play(("another version", ["2", ENTER]), ("which version?", "q"), ("another version", "q"), host=None).ok(
+        ", the newest"
+    )
+    box.install(host=None).ok("moving it to")
+    box.sh('"$1" example | grep -q version', program)
+    box.install("--version", "0.12.1", host=None).fails("has no program")
+    box.install("--version", "0.13.999", host=None).fails("there is no release 0.13.999")
+    box.install("uninstall", host=None).ok("upstreamer is removed")
+    nothing_left(box)
 
 
 # --- as root, or with it ---------------------------------------------------------------------
@@ -327,6 +360,40 @@ def root_installs_for_everyone(box):
     box.install("uninstall", "--purge").ok("upstreamer is removed")
     box.lacks("/etc/upstreamer")
     box.install("uninstall", "--purge").ok("nothing to remove")
+
+
+@sudoer
+def sudo_is_asked_for_when_it_is_needed(box):
+    box.install("--to", "/usr/local/bin").fails("wants a password that nobody is here to type", "| sudo sh")
+    box.lacks("/usr/local/bin/upstreamer", box.share)
+    result = box.play(
+        ("for everyone, in /usr/local/bin", ["2", ENTER]), ("password", "swim\r"), host="older", save="install-sudo"
+    )
+    result.ok("/usr/local/bin belongs to root", "sudo install -m 755", "upstreamer 0.13.0 is installed in /usr/local/bin")
+    if box.sh("stat -c %U /usr/local/bin/upstreamer") != "root":
+        raise Failed("the program does not belong to root")
+    # the wrong password three times
+    result = box.play(
+        ("update to 0.13.1", ENTER), *[("password", "sink\r")] * 3, save="sudo-refused"
+    )
+    result.fails("this did not work: install")
+    box.is_version("0.13.0", "/usr/local/bin/upstreamer")
+    box.play(("another version", ["3", ENTER]), ("?", ENTER), ("password", "swim\r")).ok("upstreamer is removed")
+    box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
+    # and without a password there is nothing to ask
+    box.sh("echo 'visitor ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/visitor", root=True)
+    box.install().ok("sudo -n install", "installed in /usr/local/bin")
+    box.sh("sh /usr/local/share/upstreamer-installer/uninstall.sh")
+    box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
+
+
+@doer
+def a_user_sets_up_a_service(box):
+    result = box.play(("as a service", ENTER), host="older", save="install-service")
+    result.ok("doas systemctl enable --now upstreamer", "answers on port 80", "doas vi /etc/upstreamer/config.toml")
+    box.play(("update to 0.13.1", ENTER), save="wizard-service-user").ok("handed its sockets to 0.13.1")
+    box.install("uninstall").ok("stopped and removed the service")
+    box.lacks(UNIT, "/usr/local/bin/upstreamer")
 
 
 # --- a service -------------------------------------------------------------------------------
@@ -414,8 +481,13 @@ systemctl daemon-reload; systemctl start upstreamer""")
 
 
 @service
-def survives_being_killed_with_a_service(box):
-    killed_anywhere(box, ["--service"], "/usr/local/bin/upstreamer")
+def service_survives_a_kill_before_any_step(box):
+    killed_anywhere(box, "KILL_BEFORE", ["--service"], "/usr/local/bin/upstreamer")
+
+
+@service
+def service_survives_a_kill_after_any_step(box):
+    killed_anywhere(box, "KILL_AFTER", ["--service"], "/usr/local/bin/upstreamer")
 
 
 @service
@@ -431,12 +503,12 @@ def the_wizard_with_a_service(box):
     result = box.play(("the newest version is 0.15.0", ENTER), host="rejects", save="wizard-rejects")
     result.fails("does not accept the config")
     result = box.play(
-        ("it is the newest version", ["j", ENTER]), ("remove upstreamer from", ENTER), save="uninstall-service"
+        ("it is the newest version", ["j", ENTER]), ("?", ENTER), save="uninstall-service"
     )
     result.ok("were kept")
     box.has(CONFIG)
     box.install("--service").ok()
-    box.play(("it is the newest version", ["j", ENTER]), ("remove upstreamer from", ["2", ENTER])).ok("is removed")
+    box.play(("it is the newest version", ["j", ENTER]), ("?", ["2", ENTER])).ok("is removed")
     box.lacks("/etc/upstreamer", UNIT)
 
 
@@ -445,10 +517,6 @@ def the_wizard_with_a_service(box):
 
 def installer_of(box):
     return "INSTALLER=/install.sh;" if isinstance(box, Container) else f"INSTALLER='{SCRIPT}';"
-
-
-def no_root(box):
-    return {}
 
 
 def nothing_left(box):
@@ -508,62 +576,56 @@ exit $s
 """
 
 
-def killed_anywhere(box, args, program):
+def killed_anywhere(box, when, args, program):
     """Whatever command a run dies at, the next one ends where an undisturbed one would."""
     fakes, count = f"{box.home}/killers", f"{box.home}/count"
     box.sh('mkdir -p "$1"; for c in mkdir install mv ln rm systemctl; do printf %s "$2" >"$1/$c"; chmod +x "$1/$c"; done',
            fakes, KILLER)  # fmt: skip
     unit = [UNIT] if args else []
+    work = [program.replace("upstreamer", f".upstreamer.{end}") for end in ("new", "old")]
 
-    def run(when, nth, *extra, host="ok"):
+    def dies(nth):
         box.sh('echo 0 >"$1"', count)
         env = {"COUNT": count, when: str(nth), "REAL_PATH": box.path}
-        result = box.install(*args, *extra, env=env, path=f"{fakes}:{box.path}", host=host)
-        return result.status in (137, -9), int(box.sh('cat "$1"', count))
+        return box.install(*args, env=env, path=f"{fakes}:{box.path}").status in (137, -9)
 
-    def sound(version):
-        box.is_version(version, program)
-        box.lacks(program.replace("upstreamer", ".upstreamer.new"), program.replace("upstreamer", ".upstreamer.old"))
-        if args and running(box) != version:
-            raise Failed(f"the service does not run {version}")
-
-    def gone():
-        box.lacks(program, program.replace("upstreamer", ".upstreamer.new"), box.share, *unit)
-
-    for when in ("KILL_BEFORE", "KILL_AFTER"):
-        nth, points = 1, 0
-        while True:
-            box.install(*args, "--version", "0.13.0").ok()
-            killed, calls = run(when, nth)
-            box.install(*args).ok()
-            sound("0.13.1")
-            # a removal that died is finished by the next one
-            box.install("uninstall").ok()
-            gone()
-            fresh, _ = run(when, nth)
-            box.install("uninstall").ok()
-            gone()
-            if not killed and not fresh:
-                break
-            nth, points = nth + 1, points + 1
-        if points < 4:
-            raise Failed(f"only {points} places to die at: the killer does not work")
+    nth = 1
+    while True:
+        # an update that dies, and the next run
+        box.install(*args, "--version", "0.13.0").ok()
+        update = dies(nth)
+        box.install(*args).ok()
+        box.is_version("0.13.1", program)
+        box.lacks(*work)
+        if args and running(box) != "0.13.1":
+            raise Failed(f"killed at {nth}, the service did not get to 0.13.1")
+        # a first install that dies, and an uninstall over what it left
+        box.install("uninstall").ok()
+        fresh = dies(nth)
+        box.install("uninstall").ok()
+        box.lacks(program, *work, box.share, *unit)
+        if not update and not fresh:
+            break
+        nth += 1
+    if nth < 5:
+        raise Failed(f"only {nth - 1} places to die at: the killer does not work")
 
 
 # --- running them ----------------------------------------------------------------------------
 
+# image: the static tools it lacks
 IMAGES = {
-    # image: (its init, static tools it lacks, the shell under test)
-    "docker.io/library/debian:13-slim": (None, ["curl"], "sh"),
-    "docker.io/library/ubuntu:24.04": (None, ["wget"], "sh"),
-    "docker.io/library/fedora:43": (None, [], "sh"),
-    "docker.io/library/alpine:3.23": (None, [], "sh"),
-    "docker.io/library/archlinux:latest": (None, [], "sh"),
+    "docker.io/library/debian:13-slim": ["curl"],
+    "docker.io/library/ubuntu:24.04": ["wget"],
+    "docker.io/library/fedora:43": [],
+    "docker.io/library/alpine:3.23": [],
+    "docker.io/library/archlinux:latest": [],
 }
+# image: its init and the tools it lacks
 SYSTEMD = {
-    "docker.io/jrei/systemd-ubuntu:24.04": ("/lib/systemd/systemd", ["curl", "doas"], "sh"),
-    "docker.io/almalinux/9-init:latest": ("/sbin/init", [], "sh"),
-    "docker.io/library/archlinux:latest": ("/usr/lib/systemd/systemd", [], "sh"),
+    "docker.io/jrei/systemd-ubuntu:24.04": ("/lib/systemd/systemd", ["curl"]),
+    "docker.io/almalinux/9-init:latest": ("/sbin/init", []),
+    "docker.io/library/archlinux:latest": ("/usr/lib/systemd/systemd", []),
 }
 
 
@@ -574,26 +636,32 @@ def here(server):
         if shutil.which(shell):
             for run in HOME:
                 yield f"{name}: {run.__name__}", run, lambda shell=shell: Here(address, shell)
+    yield "github: the_real_releases", the_real_releases, lambda: Here(address)
 
 
 def containers(server, engine, tools):
     address = f"http://{os.environ.get('HOST_ADDRESS', '10.88.0.1')}:{server.server_port}"
 
-    def box(image, spec, **options):
-        init, lacks, shell = spec
+    def job(run, image, lacks, **options):
+        kind = "systemd " if options.get("init") else ""
         paths = [str(Path(tools, tool)) for tool in lacks]
-        return lambda: Container(engine, image, address, init=options.pop("init", None), tools=paths, shell=shell, **options)
+        return (
+            f"{kind}{image.split('/')[-1]}: {run.__name__}",
+            run,
+            lambda: Container(engine, image, address, tools=paths, **options),
+        )
 
-    for image, spec in IMAGES.items():
-        short = image.split("/")[-1]
-        for run in HOME:
-            yield f"{short}: {run.__name__}", run, box(image, spec, user="visitor")
-        for run in MACHINE:
-            yield f"{short}: {run.__name__}", run, box(image, spec)
-    for image, spec in SYSTEMD.items():
-        short = image.split("/")[-1]
-        for run in SERVICE:
-            yield f"systemd {short}: {run.__name__}", run, box(image, spec, init=spec[0])
+    for image, lacks in IMAGES.items():
+        yield from (job(run, image, lacks, user="visitor") for run in HOME)
+        yield from (job(run, image, lacks) for run in MACHINE)
+    fedora, ubuntu = "docker.io/library/fedora:43", "docker.io/jrei/systemd-ubuntu:24.04"
+    setup = "echo visitor:swim | chpasswd; usermod -aG wheel visitor"
+    yield from (job(run, fedora, [], user="visitor", setup=setup) for run in SUDOER)
+    for image, (init, lacks) in SYSTEMD.items():
+        yield from (job(run, image, lacks, init=init) for run in SERVICE)
+    setup = "chmod 4755 /usr/bin/doas; echo 'permit nopass visitor' | tee /etc/doas.conf >/etc/doasrc"
+    init, lacks = SYSTEMD[ubuntu]
+    yield from (job(run, ubuntu, [*lacks, "doas"], init=init, user="visitor", setup=setup) for run in DOER)
 
 
 def main():
@@ -608,7 +676,7 @@ def main():
         server = stand_in.start(releases)
         jobs = here(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    jobs = [job for job in jobs if not names or any(name in job[0] for name in names)]
+    jobs = [job for job in jobs if not names or any(job[0].startswith(name) for name in names)]
     started = time.monotonic()
 
     def attempt(job):

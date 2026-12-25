@@ -130,6 +130,7 @@ def feed(versions):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 128
 
     def handle_error(self, request, client_address):
         # a client that went away is what some scenarios are about

@@ -127,7 +127,7 @@ class Box:
         os.close(terminal)
         status = os.waitstatus_to_exitcode(os.waitpid(child, 0)[1])
         if save and os.environ.get("SCREENS"):
-            Path(os.environ["SCREENS"], f"{save}.raw").write_text(raw)
+            Path(os.environ["SCREENS"], f"{save}.raw").write_bytes(raw.encode())
         lines = [line for line in plain(raw).splitlines() if line.strip()]
         if settings(lines[0]) != settings(lines[-1]):
             raise Failed(f"the terminal was not restored: {lines[0]} became {lines[-1]}")
@@ -211,8 +211,8 @@ class Container(Box):
 
     path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-    def __init__(self, engine, image, host, init=None, tools=(), user=None, shell="sh"):
-        self.engine, self.host, self.user, self.shell = engine, host, user, shell
+    def __init__(self, engine, image, host, init=None, tools=(), user=None, setup=None):
+        self.engine, self.host, self.user = engine, host, user
         self.name = f"upstreamer-{uuid.uuid4().hex[:8]}"
         self.bin = "/usr/local/bin"
         self.share = "/usr/local/share/upstreamer-installer"
@@ -231,6 +231,8 @@ class Container(Box):
             self.sh(f"useradd -m -s /bin/bash {user} 2>/dev/null || adduser -D {user}", root=True)
             self.bin = f"{self.home}/.local/bin"
             self.share = f"{self.home}/.local/share/upstreamer-installer"
+        if setup:
+            self.sh(setup, root=True)
 
     def engine_run(self, *args):
         done = subprocess.run([self.engine, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
