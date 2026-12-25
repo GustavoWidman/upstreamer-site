@@ -24,8 +24,10 @@ for (const page of pages) {
     const said = run.stderr.toString().replaceAll(`${file}:`, "").trim();
     checked += 1;
     const ok = run.exitCode === 0 && said === "";
-    if (ok !== (example.expect === "ok") || run.exitCode > 1) {
-      failures.push(`${page}:${example.line}: expected ${example.expect}, got exit ${run.exitCode}\n  ${said}`);
+    if (ok !== (example.expect === "ok") || run.exitCode === null || run.exitCode > 1) {
+      failures.push(
+        `${page}:${example.line}: expected ${example.expect}, got exit ${run.exitCode}\n  ${said}`,
+      );
     }
   }
 }
