@@ -1,0 +1,74 @@
+---
+import type { MarkdownHeading } from "astro";
+
+import { docGroups, docMarkdownPath, docPath } from "../lib/docs";
+import type { Doc } from "../lib/docs";
+import Base from "./Base.astro";
+
+interface Props {
+  doc: Doc;
+  headings: MarkdownHeading[];
+  previous?: Doc;
+  next?: Doc;
+}
+
+const { doc, headings, previous, next } = Astro.props;
+const groups = await docGroups();
+const sections = headings.filter((heading) => heading.depth === 2);
+---
+
+<Base title={`${doc.data.title} · upstreamer`} description={doc.data.summary}>
+  <link
+    slot="head"
+    rel="alternate"
+    type="text/markdown"
+    href={docMarkdownPath(doc.id)}
+    title="This page as Markdown"
+  />
+  <nav aria-label="Docs">
+    {groups.map((group) => (
+      <section>
+        <h2>{group.title}</h2>
+        <ul>
+          {group.pages.map((page) => (
+            <li>
+              <a href={docPath(page.id)} aria-current={page.id === doc.id ? "page" : undefined}>
+                {page.data.title}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </nav>
+  <main>
+    <article>
+      <h1>{doc.data.title}</h1>
+      <p>{doc.data.summary}</p>
+      <slot />
+    </article>
+    <nav aria-label="Previous and next page">
+      {previous && (
+        <a href={docPath(previous.id)} rel="prev">
+          {previous.data.title}
+        </a>
+      )}
+      {next && (
+        <a href={docPath(next.id)} rel="next">
+          {next.data.title}
+        </a>
+      )}
+    </nav>
+  </main>
+  {sections.length > 1 && (
+    <nav aria-label="On this page">
+      <ul>
+        {sections.map((heading) => (
+          <li>
+            <a href={`#${heading.slug}`}>{heading.text}</a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )}
+</Base>
