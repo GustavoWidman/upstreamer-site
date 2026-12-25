@@ -28,6 +28,8 @@ case $1 in
   check)
     [ {version} != 0.15.0 ] || {{ echo "/sites/0/routes/0: unknown step \\"respond\\" (line 9)"; exit 1; }}
     echo "ok: 1 site" ;;
+  # what asks the running proxy is the program before this one, so that its answer is the real one
+  reload) exec "${{0%/*}}/.upstreamer.old" "$@" ;;
   *) echo "upstreamer {version} was asked to $1" >&2; exit 1 ;;
 esac
 """

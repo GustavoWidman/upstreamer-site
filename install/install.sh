@@ -135,7 +135,7 @@ leave() {
   elif [ -n "$STAGED" ]; then
     if needs_root; then $ROOT_QUIETLY rm -f "$STAGED"; else rm -f "$STAGED"; fi 2>/dev/null
   fi
-  if [ -n "$TMP" ]; then rm -rf "$TMP"; fi
+  if [ -n "$TMP" ]; then cd / && rm -rf "$TMP"; fi
   exit "$ended"
 }
 
@@ -284,7 +284,7 @@ change() {
     if [ "$DRY" != yes ] && [ "$ROOT_SAID" = no ]; then
       ROOT_SAID=yes
       gap
-      say "$PLACE belongs to root, so these run with $ROOT_NAME:"
+      say "$PLACE belongs to root, so these run with $ROOT_NAME, in $TMP:"
     fi
     dim "  $ROOT_NAME $(command_line "$@")"
     if [ "$DRY" = yes ]; then return 0; fi
@@ -723,11 +723,11 @@ write_receipt() {
   RECEIPT_SHOWN=yes
   if [ ! -d "$SHARE" ]; then must mkdir -p "$SHARE"; fi
   if ! same "$TMP/receipt" "$SHARE/receipt"; then
-    must install -m 644 "$TMP/receipt" "$SHARE/receipt.new"
+    must install -m 644 receipt "$SHARE/receipt.new"
     must mv -f "$SHARE/receipt.new" "$SHARE/receipt"
   fi
   if ! same "$TMP/uninstall.sh" "$SHARE/uninstall.sh"; then
-    must install -m 755 "$TMP/uninstall.sh" "$SHARE/uninstall.sh"
+    must install -m 755 uninstall.sh "$SHARE/uninstall.sh"
   fi
 }
 
@@ -739,6 +739,7 @@ read_receipt() {
 # Puts VERSION at PROGRAM, unless it is there.
 ensure_program() {
   read_receipt
+  if [ "$SERVICE_WANTED" = yes ] && [ "$SERVICE" = none ]; then MADE_UNIT=$UNIT; fi
   if [ "$FOUND_SUM" = "$WANTED" ]; then
     if [ -n "$PENDING" ]; then
       if [ "$SERVICE" = running ] && serves_found; then
@@ -776,11 +777,11 @@ ensure_program() {
   if [ ! -d "$PLACE" ]; then MADE_PLACE=$PLACE; fi
   if [ -z "$FOUND" ] && [ "$RECEIPT" = no ]; then
     if [ "$DRY" != yes ]; then UNDO=yes; fi
-    write_receipt "" "" ""
+    write_receipt "$VERSION" "$WANTED" ""
   fi
   if [ ! -d "$PLACE" ]; then must mkdir -p "$PLACE"; fi
   STAGED=$PLACE/.upstreamer.new
-  must install -m 755 "$TMP/upstreamer" "$STAGED"
+  must install -m 755 upstreamer "$STAGED"
   if [ "$DRY" != yes ]; then
     [ "$(sha256 "$STAGED")" = "$WANTED" ] ||
       die "the copy in $PLACE is not what was downloaded. is the disk full?" "nothing was changed."
@@ -842,8 +843,10 @@ switch_service() {
     return 0
   fi
   REASON=$(systemctl show -p StatusText upstreamer 2>/dev/null)
-  REASON=${REASON#StatusText=}
-  if [ -z "$REASON" ]; then REASON=$(tail -n 1 "$TMP/error"); fi
+  case $REASON in
+    *failed*) REASON=${REASON#StatusText=} ;;
+    *) REASON="the reload failed. journalctl -u upstreamer says why" ;;
+  esac
   if [ "$RESTART" != yes ] && [ "$ASKING" = yes ]; then
     gap
     say "the service can't switch to $VERSION by a reload: $REASON"
@@ -940,7 +943,7 @@ taken() {
 }
 
 ensure_service() {
-  UNIT=/etc/systemd/system/upstreamer.service PORT=
+  PORT=
   gap
   if [ "$SERVICE" = running ] && same_file "$SERVICE_PROGRAM" "$PROGRAM"; then
     say "the service is already running."
@@ -969,7 +972,7 @@ ensure_service() {
           "that is a mistake in this script. please tell $REPO/issues"
     fi
     if [ ! -d "$ETC" ]; then must mkdir -p "$ETC"; fi
-    must install -m 644 "$TMP/config.toml" "$ETC/config.toml.new"
+    must install -m 644 config.toml "$ETC/config.toml.new"
     must mv -f "$ETC/config.toml.new" "$ETC/config.toml"
   fi
   CONFIG=$ETC/config.toml
@@ -982,8 +985,8 @@ ensure_service() {
   if [ "$SERVICE" = none ]; then
     MADE_UNIT=$UNIT
     write_receipt "$VERSION" "$WANTED" ""
-    if [ "$DRY" != yes ]; then unit_file >"$TMP/unit"; fi
-    must install -m 644 "$TMP/unit" "$UNIT.new"
+    if [ "$DRY" != yes ]; then unit_file >"$TMP/upstreamer.service"; fi
+    must install -m 644 upstreamer.service "$UNIT.new"
     must mv -f "$UNIT.new" "$UNIT"
     must systemctl daemon-reload
   fi
@@ -1145,7 +1148,7 @@ uninstall() {
 
   if [ -n "$unit" ]; then
     if [ -e "$unit" ]; then
-      run systemctl disable --now upstreamer
+      run systemctl --quiet disable --now upstreamer
       remove "$unit"
       run systemctl daemon-reload
       if [ "$dry" = no ]; then say "stopped and removed the service."; fi
@@ -1408,7 +1411,7 @@ main() {
   REPO=${UPSTREAMER_TEST_RELEASES:-https://github.com/GustavoWidman/upstreamer}
   # The first release that carries programs.
   OLDEST=0.13.0
-  EVERYONE=/usr/local/bin ETC=/etc/upstreamer
+  EVERYONE=/usr/local/bin ETC=/etc/upstreamer UNIT=/etc/systemd/system/upstreamer.service
   FROM="curl -fsSL $SITE"
   if ! has curl && has wget; then FROM="wget -qO- $SITE"; fi
   AGAIN="$FROM | sh -s --"
@@ -1432,6 +1435,8 @@ main() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
   TMP=$(mktemp -d) || die "could not make a temporary directory." "is ${TMPDIR:-/tmp} full, or read only?"
+  # The files to install are named from here, which keeps the commands that are shown short.
+  cd "$TMP" || exit 1
 
   salmon
   if [ "$REPO" != https://github.com/GustavoWidman/upstreamer ]; then

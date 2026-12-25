@@ -437,7 +437,7 @@ def a_version_the_service_cannot_take(box):
         said = box.install(host="rejects").fails("0.15.0 does not accept the config", "unknown step", "nothing was changed")
         said.never("0.15.0 is installed")
         box.is_version("0.13.1", "/usr/local/bin/upstreamer")
-        box.install(host="stays").fails("did not switch to 0.16.0", "0.13.1 is back in place", "--restart")
+        box.install(host="stays").fails("did not switch to 0.16.0", "cannot hand over", "0.13.1 is back in place", "--restart")
         box.is_version("0.13.1", "/usr/local/bin/upstreamer")
         # the way back leaves a service that reloads
         box.sh("systemctl reload upstreamer")
