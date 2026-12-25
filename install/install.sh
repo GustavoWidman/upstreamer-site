@@ -191,7 +191,10 @@ menu_keys() {
     printf '%s[?25l' "$ESC"
     CHOICE=1
     menu_draw "$@"
-    printf '\n  %sarrows or j and k move, enter chooses, q leaves%s%s[1A\r' "$DIM" "$OFF" "$ESC"
+    # a line that wraps would throw off the count of lines
+    if [ "$COLUMNS_HERE" -gt 52 ]; then
+      printf '\n  %sarrows or j and k move, enter chooses, q leaves%s%s[1A\r' "$DIM" "$OFF" "$ESC"
+    fi
   } >/dev/tty
   while :; do
     if ! read_key; then CHOICE=0; break; fi
@@ -838,8 +841,8 @@ switch_service() {
 }
 
 is_up() {
-  # systemd before 253 does not wait for the program to say that it is ready
-  sleep 1
+  # systemd before 253 does not know the unit's type, and does not wait for the program to be ready
+  case $(systemctl show -p Type upstreamer 2>/dev/null) in *=notify*) ;; *) sleep 1 ;; esac
   systemctl is-active --quiet upstreamer
 }
 
@@ -1071,13 +1074,13 @@ uninstaller() {
 # --purge deletes the config and the certificates too. The receipt goes last, so a run that was
 # interrupted is finished by the next one.
 
-say() { printf '  %s\n' "$*"; }
+say() { shown=yes; printf '  %s\n' "$*"; }
 
 receipt() { sed -n "s|^$1=||p" "$share/receipt" 2>/dev/null | head -n 1; }
 
 # Runs a command, with sudo when the files belong to root, and shows it when it does.
 run() {
-  if [ -n "$root" ] || [ "$dry" = yes ]; then printf '    %s\n' "${root:+$root }$*"; fi
+  if [ -n "$root" ] || [ "$dry" = yes ]; then shown=yes; printf '    %s\n' "${root:+$root }$*"; fi
   if [ "$dry" = yes ]; then return 0; fi
   $root "$@" </dev/null || {
     printf '\n  this did not work: %s\n  %s\n\n' "${root:+$root }$*" \
@@ -1093,7 +1096,7 @@ remove() {
 }
 
 uninstall() {
-  share=$(cd "$(dirname "$0")" && pwd) purge=no dry=no root=''
+  share=$(cd "$(dirname "$0")" && pwd) purge=no dry=no root='' shown=no
   while [ $# -gt 0 ]; do
     case $1 in
       --purge) purge=yes ;;
@@ -1151,7 +1154,7 @@ uninstall() {
   remove "$share/uninstall.sh" "$share/receipt.new" "$share/receipt"
   if [ -d "$share" ] && [ -z "$(ls -A "$share" 2>/dev/null)" ]; then run rmdir "$share"; fi
 
-  printf '\n'
+  if [ "$shown" = yes ]; then printf '\n'; fi
   if [ "$dry" = yes ]; then say "that was a dry run: nothing was changed."
   else say "upstreamer is removed."; fi
   if [ -n "$kept" ]; then
@@ -1189,13 +1192,13 @@ remove_installed() {
   SCOPE=system
   if [ "$SHARE" = "$USER_SHARE" ]; then SCOPE=user; fi
   if [ "$ASKING" = yes ] && [ "$PURGE" != yes ] && [ "$SCOPE" = system ] && [ -e "$ETC" ]; then
-    menu "remove upstreamer from $(short "${FOUND:-$LEFTOVER}")?" \
+    menu "remove $(short "${FOUND:-$LEFTOVER}")?" \
       "remove it, keep the config|and the certificates" \
       "remove it and the config|deletes $ETC and the certificates" \
       "leave it|"
     case $CHOICE in 1) ;; 2) PURGE=yes ;; *) return 1 ;; esac
   elif [ "$ASKING" = yes ]; then
-    menu "remove upstreamer from $(short "${FOUND:-$LEFTOVER}")?" "remove it|" "leave it|"
+    menu "remove $(short "${FOUND:-$LEFTOVER}")?" "remove it|" "leave it|"
     [ "$CHOICE" = 1 ] || return 1
   fi
   gap
@@ -1290,7 +1293,6 @@ wizard() {
 writable_by_me() { [ "$USER_ID" != 0 ] && writable "$(dirname "$1")"; }
 
 pick_version() {
-  gap
   list_releases >"$TMP/releases"
   set --
   while read -r release date; do
@@ -1302,7 +1304,7 @@ pick_version() {
     set -- "$@" "$release|$note"
   done <"$TMP/releases"
   if [ $# -gt 0 ]; then
-    menu "which version?" "$@" "type one|" "back|"
+    menu "which version?" "$@" "type a version|" "back|"
     if [ "$CHOICE" = 0 ] || [ "$CHOICE" -gt $(($# + 1)) ]; then return 1; fi
     if [ "$CHOICE" -le $# ]; then
       shift $((CHOICE - 1))
@@ -1310,6 +1312,7 @@ pick_version() {
       return 1
     fi
   else
+    gap
     say "github did not give the list of releases${REASON:+: $REASON}"
     say "a version you type is still looked up."
   fi
