@@ -145,13 +145,13 @@ class Box:
             **(env or {}),
         }
 
-    def sh(self, script, *args, check=True, root=False):
+    def sh(self, script, *args, check=True, root=False, patience=PATIENCE):
         done = subprocess.run(
             self.command(["sh", "-c", script, "sh", *args], {"PATH": self.path, "HOME": self.home}, False, root),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=PATIENCE,
+            timeout=patience,
         )
         output = done.stdout.decode()
         if check and done.returncode:

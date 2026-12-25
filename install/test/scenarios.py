@@ -7,10 +7,10 @@ inside one. With it they run in containers of the images in IMAGES; <tools> hold
 for the images that lack them.
 """
 
+import hashlib
 import os
 import shutil
 import signal
-import subprocess
 import sys
 import threading
 import time
@@ -317,12 +317,12 @@ def an_interrupt_leaves_nothing(box):
 
 @home
 def survives_being_killed_before_any_step(box):
-    killed_anywhere(box, "KILL_BEFORE", [], f"{box.bin}/upstreamer")
+    killed_anywhere(box, "KILL_BEFORE")
 
 
 @home
 def survives_being_killed_after_any_step(box):
-    killed_anywhere(box, "KILL_AFTER", [], f"{box.bin}/upstreamer")
+    killed_anywhere(box, "KILL_AFTER")
 
 
 def the_real_releases(box):
@@ -482,12 +482,12 @@ systemctl daemon-reload; systemctl start upstreamer""")
 
 @service
 def service_survives_a_kill_before_any_step(box):
-    killed_anywhere(box, "KILL_BEFORE", ["--service"], "/usr/local/bin/upstreamer")
+    killed_anywhere(box, "KILL_BEFORE", "--service")
 
 
 @service
 def service_survives_a_kill_after_any_step(box):
-    killed_anywhere(box, "KILL_AFTER", ["--service"], "/usr/local/bin/upstreamer")
+    killed_anywhere(box, "KILL_AFTER", "--service")
 
 
 @service
@@ -566,7 +566,8 @@ class Visitors:
             raise Failed(f"{bad} of {count} requests failed: {why}")
 
 
-# Kills the installer just before or after the nth of the commands that change something.
+# Stands in for a command that changes something, and kills the installer just before or after the
+# nth of them.
 KILLER = """#!/bin/sh
 n=$(($(cat "$COUNT") + 1)); echo $n >"$COUNT"
 [ "$n" != "$KILL_BEFORE" ] || { kill -9 $PPID; exit 1; }
@@ -575,40 +576,72 @@ PATH=$REAL_PATH "${0##*/}" "$@"; s=$?
 exit $s
 """
 
+# Whatever command a run dies at, the next one ends where an undisturbed one would. One script does
+# all of it, since entering a container hundreds of times takes minutes.
+KILLS = """
+program=$1 share=$2 killer=$3 old=$4 new=$5; shift 5
+export COUNT="$HOME/count" REAL_PATH="$PATH"
+mkdir "$HOME/killers"
+for c in mkdir install mv ln rm systemctl; do
+  printf %s "$killer" >"$HOME/killers/$c"; chmod +x "$HOME/killers/$c"
+done
+sum() { { sha256sum <"$1" || shasum -a 256 <"$1"; } 2>/dev/null | cut -d ' ' -f 1; }
+bad() { echo "killed $KILL at step $n: $1"; cat "$HOME/said"; exit 1; }
+installer() { cat "$INSTALLER" | $SHELL_UNDER_TEST -s -- "$@" >"$HOME/said" 2>&1; }
+# to the end, or until it is killed
+dies() {
+  echo 0 >"$COUNT"
+  cat "$INSTALLER" | env "PATH=$HOME/killers:$PATH" "$KILL=$n" $SHELL_UNDER_TEST -s -- "$@" >"$HOME/said" 2>&1
+  [ $? = 137 ]
+}
+clean() {
+  for f in "${program%/*}/.upstreamer.new" "${program%/*}/.upstreamer.old"; do
+    [ ! -e "$f" ] || bad "$f was left"
+  done
+}
+n=1
+while :; do
+  # an update that dies, and the next run
+  installer "$@" --version 0.13.0 || bad "0.13.0 did not install"
+  died=no
+  if dies "$@"; then died=yes; fi
+  installer "$@" || bad "the next run failed"
+  [ "$(sum "$program")" = "$new" ] || bad "the next run did not end with 0.13.1"
+  clean
+  if [ $# -gt 0 ]; then
+    pid=$(systemctl show -p MainPID upstreamer)
+    [ "$(sum "/proc/${pid#MainPID=}/exe")" = "$new" ] || bad "the service does not run 0.13.1"
+  fi
+  # a first install that dies, and an uninstall over what it left
+  installer uninstall || bad "could not uninstall"
+  if dies "$@"; then died=yes; fi
+  installer uninstall || bad "could not uninstall what was left"
+  clean
+  for f in "$program" "$share" /etc/systemd/system/upstreamer.service; do
+    [ ! -e "$f" ] || bad "$f was left"
+  done
+  [ $died = yes ] || break
+  n=$((n + 1))
+done
+echo "$((n - 1)) steps"
+"""
 
-def killed_anywhere(box, when, args, program):
-    """Whatever command a run dies at, the next one ends where an undisturbed one would."""
-    fakes, count = f"{box.home}/killers", f"{box.home}/count"
-    box.sh('mkdir -p "$1"; for c in mkdir install mv ln rm systemctl; do printf %s "$2" >"$1/$c"; chmod +x "$1/$c"; done',
-           fakes, KILLER)  # fmt: skip
-    unit = [UNIT] if args else []
-    work = [program.replace("upstreamer", f".upstreamer.{end}") for end in ("new", "old")]
 
-    def dies(nth):
-        box.sh('echo 0 >"$1"', count)
-        env = {"COUNT": count, when: str(nth), "REAL_PATH": box.path}
-        return box.install(*args, env=env, path=f"{fakes}:{box.path}").status in (137, -9)
-
-    nth = 1
-    while True:
-        # an update that dies, and the next run
-        box.install(*args, "--version", "0.13.0").ok()
-        update = dies(nth)
-        box.install(*args).ok()
-        box.is_version("0.13.1", program)
-        box.lacks(*work)
-        if args and running(box) != "0.13.1":
-            raise Failed(f"killed at {nth}, the service did not get to 0.13.1")
-        # a first install that dies, and an uninstall over what it left
-        box.install("uninstall").ok()
-        fresh = dies(nth)
-        box.install("uninstall").ok()
-        box.lacks(program, *work, box.share, *unit)
-        if not update and not fresh:
-            break
-        nth += 1
-    if nth < 5:
-        raise Failed(f"only {nth - 1} places to die at: the killer does not work")
+def killed_anywhere(box, when, *args):
+    sums = {}
+    for version in ("0.13.0", "0.13.1"):
+        [name] = [path.name for path in (stand_in.Host.releases / version).iterdir() if path.name != "SHA256SUMS"]
+        sums[version] = hashlib.sha256((stand_in.Host.releases / version / name).read_bytes()).hexdigest()
+    settings = box.settings("ok", {"KILL": when}, None, None)
+    exports = " ".join(f"{key}='{value}'" for key, value in settings.items() if value)
+    said = box.sh(
+        f"{installer_of(box)} export INSTALLER {exports}; {KILLS}",
+        f"{box.bin}/upstreamer", box.share, KILLER, sums["0.13.0"], sums["0.13.1"], *args, patience=600,
+    )  # fmt: skip
+    # the shell mentions each process that was killed
+    said = said.splitlines()[-1]
+    if int(said.split()[0]) < 5:
+        raise Failed(f"only {said} to die at: the killer does not work")
 
 
 # --- running them ----------------------------------------------------------------------------
@@ -621,6 +654,8 @@ IMAGES = {
     "docker.io/library/alpine:3.23": [],
     "docker.io/library/archlinux:latest": [],
 }
+# One image for dash, bash and busybox: being killed depends on the shell, not the distribution.
+EACH_SHELL = [image for image in IMAGES if any(name in image for name in ("debian", "fedora", "alpine"))]
 # image: its init and the tools it lacks
 SYSTEMD = {
     "docker.io/jrei/systemd-ubuntu:24.04": ("/lib/systemd/systemd", ["curl"]),
@@ -652,7 +687,8 @@ def containers(server, engine, tools):
         )
 
     for image, lacks in IMAGES.items():
-        yield from (job(run, image, lacks, user="visitor") for run in HOME)
+        runs = HOME if image in EACH_SHELL else [run for run in HOME if "killed" not in run.__name__]
+        yield from (job(run, image, lacks, user="visitor") for run in runs)
         yield from (job(run, image, lacks) for run in MACHINE)
     fedora, ubuntu = "docker.io/library/fedora:43", "docker.io/jrei/systemd-ubuntu:24.04"
     setup = "echo visitor:swim | chpasswd; usermod -aG wheel visitor"
@@ -667,6 +703,7 @@ def containers(server, engine, tools):
 def main():
     args = sys.argv[1:]
     releases = args.pop(0)
+    stand_in.Host.releases = Path(releases)
     if args[:1] == ["--containers"]:
         _, engine, tools, *names = args
         server = stand_in.start(releases, 8390, "0.0.0.0")
