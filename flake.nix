@@ -27,15 +27,20 @@
       imports = [ devshell.flakeModule ];
 
       perSystem =
-        { pkgs, system, ... }:
+        { pkgs, ... }:
+        let
+          release = pkgs.callPackage ./nix/release.nix { };
+        in
         {
+          packages = { inherit release; };
+
           devshells.default = {
             packages = with pkgs; [
               bun
               binaryen
               shellcheck
               wasm-bindgen-cli
-              upstreamer.packages.${system}.default
+              release
             ];
             env = [
               {
