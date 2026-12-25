@@ -8,6 +8,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub mod corpus;
+pub mod live;
+pub mod scenes;
 
 /// The program to agree with: a release, or any build with the `kubernetes` feature, of the
 /// source this crate was built from.

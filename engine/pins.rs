@@ -14,6 +14,7 @@
     ("files/catalog.rs", "impl Catalog", "0d0fbdc76e65ce41", "src/stand/catalog.rs"),
     ("proxy/pool.rs", "impl Pools", "8648139004c1543b", "src/stand/pool.rs"),
     ("body.rs", "impl Body", "af0d5b9b01197491", "src/stand/body.rs"),
+    ("tls/mod.rs", "impl CertStore", "bb60a40210327a86", "src/play/trace.rs"),
     ("metrics/mod.rs", "fn serve", "629323e53d967536", "src/stand/metrics.rs"),
     ("acme/mod.rs", "fn http01", "72493c740d62bb65", "src/stand/acme.rs"),
 ]

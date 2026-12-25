@@ -4,6 +4,7 @@
 //! they are. A module whose file also holds what a browser has no use for (sockets, TLS,
 //! compressors) gives only the items listed here, copied byte for byte. `crate::stand` has the
 //! ends that are left open: an origin that always answers, a catalog of files a visitor names.
+//! [`ABSOLUTE`] is the only edit.
 //!
 //! Nothing here falls back. An item that is gone fails the build by name. A function that code
 //! of this crate stands in for, or repeats a part of, is pinned by a fingerprint of its text,
@@ -373,6 +374,10 @@ const ROOT: &[(&str, &str)] = &[
 /// counterpart is.
 const PINS: &[(&str, &str, &str, &str)] = &include!("pins.rs");
 
+/// The one thing changed in what is copied. On unix a path is absolute when it has a root, but
+/// the standard library calls no path absolute on wasm32-unknown-unknown.
+const ABSOLUTE: (&str, &str) = (".is_absolute()", ".has_root()");
+
 fn main() {
     println!("cargo::rerun-if-env-changed=UPSTREAMER_SRC");
     println!("cargo::rerun-if-changed=build.rs");
@@ -420,6 +425,7 @@ fn main() {
     for module in MODULES {
         match carve(module, &parsed[module.file], &here) {
             Ok(text) => {
+                let text = text.replace(ABSOLUTE.0, ABSOLUTE.1);
                 let path = out.join(placed(module.file));
                 fs::create_dir_all(path.parent().expect("a file has a directory"))
                     .and_then(|()| fs::write(&path, text))

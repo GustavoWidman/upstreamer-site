@@ -1,0 +1,279 @@
+//! `trace` says what `upstreamer run` does with the same request: the same status and answer,
+//! the same request at the origin, the same headers, and the same step in its metrics.
+
+mod support;
+
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+use support::live::{Answer, ORIGIN, Program, Seen, free_port, origin, plain, secure};
+use support::scenes::{PORTS, Request, Scene, scenes};
+use support::{Dir, all};
+use upstreamer_playground::{inspect, trace};
+
+fn plays(scene: &Scene) -> Result<(), String> {
+    let dir = Dir::new();
+    let seen = Seen::default();
+    let port = |name: &str| match name {
+        "one" | "two" | "three" => origin(&seen),
+        _ => free_port(),
+    };
+    let ports: BTreeMap<&str, u16> = PORTS.map(|name| (name, port(name))).into();
+    let metrics = free_port();
+    let here = |text: &str| {
+        let text = text.replace("@dir@", dir.path().to_str().unwrap());
+        let fill = |text: String, (name, port): (&&str, &u16)| {
+            text.replace(&format!("@{name}@"), &port.to_string())
+        };
+        ports.iter().fold(text, fill)
+    };
+    let mut files = Vec::new();
+    for (name, text) in scene.files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        files.push(path.to_str().unwrap().to_owned());
+    }
+
+    // Every scene has a site of metrics beside its own, which counts the steps that answer.
+    let mut config = scene.config.clone();
+    config["version"] = 1.into();
+    config["acme"] = json!({ "stateDirectory": "@dir@/acme" });
+    if config["listen"].is_null() {
+        config["listen"] = json!({ "http": ["127.0.0.1:@http@"], "https": ["127.0.0.1:@https@"] });
+    }
+    config["sites"].as_array_mut().unwrap().push(json!({
+        "name": "metrics", "hosts": ["*"], "listen": [format!("127.0.0.1:{metrics}")],
+        "routes": [{ "metrics": {} }],
+    }));
+    let text = here(&config.to_string());
+    dir.write("config.json", &text);
+    let report = inspect(&text, "json", &BTreeMap::new());
+    if report["ok"] != true {
+        return Err(format!("{}: {report:#}", scene.name));
+    }
+    let _program = Program::start(&dir, &[metrics]);
+
+    let mut answered: BTreeMap<String, u64> = BTreeMap::new();
+    let mut problems = Vec::new();
+    for request in &scene.requests {
+        let url = here(request.url);
+        let headers: Vec<(&str, String)> = request
+            .headers
+            .iter()
+            .map(|(name, value)| (*name, here(value)))
+            .collect();
+        let traced = trace(
+            &text,
+            "json",
+            &json!({
+                "method": request.method, "url": url, "protocol": request.protocol,
+                "headers": headers, "client": "127.0.0.1", "files": files,
+                "down": [format!("http://127.0.0.1:{}", ports["dead"])],
+            }),
+            &BTreeMap::new(),
+            SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64,
+        );
+        seen.take();
+        let answer = send(request, &url, &headers);
+        let mut wrong = Vec::new();
+        compare(&traced, answer.as_ref(), &seen.take(), &mut wrong);
+        if let (Some(answer), Some(site)) = (&answer, traced["site"]["name"].as_str()) {
+            let class = answer.status / 100;
+            let series = match route(&report["map"], &traced) {
+                Some(route) => format!("site=\"{site}\",route=\"{route}\""),
+                None => "site=\"\",route=\"\"".to_owned(),
+            };
+            let series = format!("{{{series},code=\"{class}xx\"}}");
+            *answered.entry(series).or_default() += 1;
+        }
+        if !wrong.is_empty() {
+            let line = format!("{} {} {}", request.protocol, request.method, request.url);
+            problems.push(format!(
+                "{line}\n  {}\nthe program: {answer:?}\nthe engine: {traced:#}",
+                wrong.join("\n  ")
+            ));
+        }
+    }
+    let counted = counted(metrics, &answered);
+    if counted != answered {
+        problems.push(format!(
+            "the program counts {counted:#?}\nthe engine {answered:#?}"
+        ));
+    }
+    match problems.is_empty() {
+        true => Ok(()),
+        false => Err(format!("## {}\n{}", scene.name, problems.join("\n\n"))),
+    }
+}
+
+fn send(request: &Request, url: &str, headers: &[(&str, String)]) -> Option<Answer> {
+    let headers: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let Some(rest) = url.strip_prefix("http://") else {
+        return secure(request.protocol, request.method, url, &headers);
+    };
+    let (authority, path) = rest.split_once('/').expect("a path");
+    let (_, port) = authority.rsplit_once(':').expect("a port");
+    let mut text = format!("{} /{path} HTTP/1.1\r\n", request.method);
+    if !headers.iter().any(|(name, _)| *name == "Host") {
+        text.push_str(&format!("Host: {authority}\r\n"));
+    }
+    for (name, value) in headers {
+        text.push_str(&format!("{name}: {value}\r\n"));
+    }
+    text.push_str("\r\n");
+    plain(port.parse().unwrap(), &text)
+}
+
+fn compare(
+    traced: &Value,
+    answer: Option<&Answer>,
+    seen: &[(u16, String)],
+    wrong: &mut Vec<String>,
+) {
+    let mut differ = |what: &str, program: &dyn std::fmt::Debug, engine: &dyn std::fmt::Debug| {
+        wrong.push(format!(
+            "{what}: the program {program:?}, the engine {engine:?}"
+        ));
+    };
+    let error = &traced["error"];
+    let last = match error.is_null() {
+        true => &traced["outcome"],
+        false => &error["outcome"],
+    };
+    let response = &traced["response"];
+    let status = match response["from"].as_str() {
+        Some("origin") => Some(200),
+        Some(_) => response["status"].as_u64(),
+        None => last["status"].as_u64(),
+    };
+    let real = answer.map(|answer| u64::from(answer.status));
+    if status != real {
+        differ("status", &real, &status);
+    }
+
+    // What the origins got: each attempt that reached one, of the main route and the error's.
+    let mut expected: Vec<(Option<u16>, String)> = Vec::new();
+    for outcome in [&traced["outcome"], &error["outcome"]] {
+        let Some(raw) = outcome["upstream"]["raw"].as_str() else {
+            continue;
+        };
+        let attempts = outcome["attempts"].as_array().unwrap();
+        if attempts
+            .last()
+            .is_some_and(|attempt| attempt["refused"] == false)
+        {
+            let port = outcome["url"].as_str();
+            let port = port.map(|url| url.rsplit_once(':').unwrap().1.parse().unwrap());
+            expected.push((port, raw.to_owned()));
+        }
+    }
+    let same = expected.len() == seen.len()
+        && expected
+            .iter()
+            .zip(seen)
+            .all(|((port, head), (at, got))| head == got && port.is_none_or(|port| port == *at));
+    if !same {
+        differ("upstream", &seen, &expected);
+    }
+
+    let (Some(answer), Some(added)) = (answer, response["headers"].as_array()) else {
+        return;
+    };
+    if let Some(body) = last["body"].as_str()
+        && response["compressed"] == false
+        && body != answer.body
+        && !answer.body.is_empty()
+    {
+        differ("body", &answer.body, &body);
+    }
+    let mut expected: Vec<(String, String)> = Vec::new();
+    for pair in added {
+        let text = |i: usize| pair[i].as_str().unwrap().to_owned();
+        expected.push((text(0).to_ascii_lowercase(), text(1)));
+    }
+    if response["from"] == "origin" {
+        for (name, value) in ORIGIN {
+            let removed = response["removes"].as_array().unwrap().iter();
+            let mut removed = removed.filter_map(Value::as_str);
+            if !removed.any(|n| n.eq_ignore_ascii_case(name))
+                && !expected.iter().any(|(n, _)| n == name)
+            {
+                expected.push((name.to_owned(), value.to_owned()));
+            }
+        }
+    }
+    // What the protocol layer writes, and what only the file itself could tell.
+    const UNTOLD: [&str; 7] = [
+        "date",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+        "etag",
+        "last-modified",
+        "content-range",
+    ];
+    let mut got = answer.headers.clone();
+    got.retain(|(name, _)| !UNTOLD.contains(&name.as_str()));
+    got.sort();
+    expected.sort();
+    if got != expected {
+        differ("headers", &got, &expected);
+    }
+}
+
+/// The `route` label of a request: the nearest name around the step that answered, or that
+/// raised the error an error route answered. `None` when no step did.
+fn route(map: &Value, traced: &Value) -> Option<String> {
+    let last = traced["events"].as_array()?.last()?;
+    let did = &last["did"];
+    if did["kind"] != "answer" && !(did["kind"] == "limit" && did.get("refused").is_some()) {
+        return None;
+    }
+    let step = last["step"].as_str()?;
+    let mut found = String::new();
+    for site in map["sites"].as_array().unwrap() {
+        walk(&site["steps"], step, &mut found);
+    }
+    Some(found)
+}
+
+fn walk(steps: &Value, wanted: &str, name: &mut String) {
+    for step in steps.as_array().unwrap() {
+        let id = step["id"].as_str().unwrap();
+        if wanted == id || wanted.starts_with(&format!("{id}/")) {
+            if let Some(own) = step["name"].as_str() {
+                *name = own.to_owned();
+            }
+            walk(&step["steps"], wanted, name);
+        }
+    }
+}
+
+/// The program's own count of requests, once it has counted as many as `answered` has. Its
+/// workers publish their counts within a second.
+fn counted(port: u16, answered: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
+    let wanted: u64 = answered.values().sum();
+    let mut counts = BTreeMap::new();
+    for _ in 0..30 {
+        let page = plain(port, "GET /metrics HTTP/1.1\r\nHost: m\r\n\r\n").expect("the metrics");
+        counts = page
+            .body
+            .lines()
+            .filter_map(|line| line.strip_prefix("upstreamer_requests_total"))
+            .filter_map(|line| line.rsplit_once(' '))
+            .map(|(labels, count)| (labels.to_owned(), count.parse().unwrap()))
+            .filter(|(labels, count)| *count > 0 && !labels.contains("site=\"metrics\""))
+            .collect();
+        if counts.values().sum::<u64>() >= wanted {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    counts
+}
+
+#[test]
+fn requests_go_where_the_program_sends_them() {
+    all(&scenes(), plays);
+}

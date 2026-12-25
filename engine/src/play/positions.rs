@@ -31,7 +31,8 @@ impl Positions {
                 }
             }
             Format::Json => {
-                if serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok() {
+                // Not `IgnoredAny`, which is parsed without a limit on the depth.
+                if serde_json::from_str::<serde_json::Value>(text).is_ok() {
                     let mut scan = Json {
                         text: text.as_bytes(),
                         at: 0,

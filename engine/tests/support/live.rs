@@ -1,0 +1,215 @@
+//! `upstreamer run` on loopback, the origins behind it and the clients in front of it.
+
+use super::{Dir, program};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The headers of an origin's answers.
+pub const ORIGIN: [(&str, &str); 4] = [
+    ("server", "echo"),
+    ("x-powered-by", "echo"),
+    ("cache-control", "max-age=1"),
+    ("content-type", "text/plain"),
+];
+
+/// A port nothing listens on at the moment.
+pub fn free_port() -> u16 {
+    let socket = TcpListener::bind("127.0.0.1:0").expect("loopback has a port left");
+    socket.local_addr().unwrap().port()
+}
+
+/// The request heads that origins got since the last [`Seen::take`], with the origin's port.
+#[derive(Clone, Default)]
+pub struct Seen(Arc<Mutex<Vec<(u16, String)>>>);
+
+impl Seen {
+    pub fn take(&self) -> Vec<(u16, String)> {
+        std::mem::take(&mut self.0.lock().unwrap())
+    }
+}
+
+/// Starts an origin that writes down each request head and answers 200. Its threads end with
+/// the test.
+pub fn origin(seen: &Seen) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("an origin's port");
+    let port = listener.local_addr().unwrap().port();
+    let seen = seen.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let seen = seen.clone();
+            std::thread::spawn(move || {
+                let mut stream = BufReader::new(stream);
+                while let Some(head) = read_head(&mut stream) {
+                    let length = field(&head, "content-length").and_then(|v| v.parse().ok());
+                    let mut body = vec![0; length.unwrap_or(0)];
+                    if stream.read_exact(&mut body).is_err() {
+                        return;
+                    }
+                    let bodiless = head.starts_with("HEAD ");
+                    seen.0.lock().unwrap().push((port, head));
+                    let mut answer = "HTTP/1.1 200 OK\r\ncontent-length: 3\r\n".to_owned();
+                    for (name, value) in ORIGIN {
+                        answer.push_str(&format!("{name}: {value}\r\n"));
+                    }
+                    answer.push_str(if bodiless { "\r\n" } else { "\r\nok\n" });
+                    if stream.get_mut().write_all(answer.as_bytes()).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    port
+}
+
+/// A head with its empty line. `None` when the peer closed first.
+fn read_head(stream: &mut impl BufRead) -> Option<String> {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        if stream.read_line(&mut head).ok()? == 0 {
+            return None;
+        }
+    }
+    Some(head)
+}
+
+fn field<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    let mut lines = head.lines().filter_map(|line| line.split_once(':'));
+    let (_, value) = lines.find(|(n, _)| n.eq_ignore_ascii_case(name))?;
+    Some(value.trim())
+}
+
+/// A running program, killed when dropped.
+pub struct Program(Child);
+
+impl Program {
+    /// Runs `config.json` of `dir` and waits until every port of `ports` answers.
+    pub fn start(dir: &Dir, ports: &[u16]) -> Program {
+        let log = std::fs::File::create(dir.path().join("log")).expect("a log file");
+        let child = Command::new(program())
+            .args(["run", "config.json", "--workers", "1"])
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .expect("the program starts");
+        let mut program = Program(child);
+        let since = Instant::now();
+        while !ports
+            .iter()
+            .all(|&port| TcpStream::connect(("127.0.0.1", port)).is_ok())
+        {
+            let ended = program.0.try_wait().expect("a child to wait for");
+            if ended.is_some() || since.elapsed() > PATIENCE {
+                let log = std::fs::read_to_string(dir.path().join("log"));
+                panic!("the program does not serve: {ended:?} {log:?}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        program
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[derive(Debug)]
+pub struct Answer {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+/// Sends a request over plain HTTP/1.1 exactly as written. `None` when the connection closes
+/// without an answer.
+pub fn plain(port: u16, request: &str) -> Option<Answer> {
+    let stream = TcpStream::connect(("127.0.0.1", port)).expect("the program listens");
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut stream = BufReader::new(stream);
+    stream.get_mut().write_all(request.as_bytes()).unwrap();
+    let head = read_head(&mut stream)?;
+    let mut answer = parse(&head);
+    let mut body = Vec::new();
+    let bodiless = request.starts_with("HEAD ") || matches!(answer.status, 204 | 304);
+    if bodiless {
+        return Some(answer);
+    }
+    if let Some(length) = field(&head, "content-length") {
+        body.resize(length.parse().expect("a length"), 0);
+        stream.read_exact(&mut body).expect("the whole body");
+    } else {
+        // Chunked: up to the last chunk, which is all a test wants of it.
+        let mut line = Vec::new();
+        while !line.ends_with(b"0\r\n\r\n")
+            && stream.read_until(b'\n', &mut line).is_ok_and(|n| n > 0)
+        {}
+        body = line;
+    }
+    answer.body = String::from_utf8_lossy(&body).into_owned();
+    Some(answer)
+}
+
+/// Sends a request over TLS with curl, as `protocol` (`h1`, `h2` or `h3`). `None` when the
+/// handshake is refused.
+pub fn secure(protocol: &str, method: &str, url: &str, headers: &[(&str, &str)]) -> Option<Answer> {
+    let authority = url.split('/').nth(2).expect("an absolute URL");
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--silent",
+        "--show-error",
+        "--insecure",
+        "--include",
+        "--globoff",
+    ])
+    .args(["--path-as-is", "--max-time", "10", "--request", method])
+    .arg(match protocol {
+        "h1" => "--http1.1",
+        "h2" => "--http2",
+        _ => "--http3-only",
+    })
+    .args(["--resolve", &format!("{authority}:127.0.0.1")])
+    // curl's own headers, which the traced request does not have.
+    .args(["-H", "User-Agent:", "-H", "Accept:"]);
+    for (name, value) in headers {
+        curl.args(["-H", &format!("{name}: {value}")]);
+    }
+    let output = curl.arg(url).output().expect("curl is on the PATH");
+    // "SSL connect error", or for QUIC, whose handshake is the connection, "could not connect".
+    match (output.status.code(), protocol) {
+        (Some(35), "h1" | "h2") | (Some(7), "h3") => return None,
+        _ => {}
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or_else(|| {
+        panic!(
+            "{protocol} {url}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+    });
+    let mut answer = parse(head);
+    answer.body = body.to_owned();
+    Some(answer)
+}
+
+fn parse(head: &str) -> Answer {
+    let (line, fields) = head.split_once("\r\n").unwrap_or((head, ""));
+    let status = line.split(' ').nth(1).and_then(|s| s.parse().ok());
+    let fields = fields.lines().filter_map(|line| line.split_once(':'));
+    Answer {
+        status: status.unwrap_or_else(|| panic!("a status line: {line:?}")),
+        headers: fields
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_owned()))
+            .collect(),
+        body: String::new(),
+    }
+}

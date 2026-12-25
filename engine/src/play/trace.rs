@@ -217,6 +217,12 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
         "id": listener_id(index), "address": key.addr.to_string(), "kind": kind_name(key.kind),
         "why": why,
     });
+    if request.https
+        && let Err(reason) = certified(&plan, &request.host)
+    {
+        let outcome = json!({ "kind": "noCertificate", "reason": reason });
+        return unreached(Some(seen), outcome);
+    }
     let conn = ConnInfo {
         remote: request.client,
         local_port: key.addr.port(),
@@ -397,6 +403,35 @@ fn listener(plan: &Plan, request: &Request, kind: ListenerKind) -> Result<(usize
     match serving {
         Some(l) => Ok(found(l, "is on the URL's port and has a site for its host")),
         None => Ok(found(&on_port[0], "is on the URL's port")),
+    }
+}
+
+/// Whether a TLS handshake for `host` succeeds, chosen as upstreamer's `CertStore::get` does:
+/// the exact name on any site, then the wildcard one label up.
+fn certified(plan: &Plan, host: &str) -> Result<(), String> {
+    if host.parse::<IpAddr>().is_ok() {
+        return Err(
+            "a client names no server in the handshake for an IP address, and upstreamer \
+                    chooses a certificate by name: the handshake fails"
+                .to_owned(),
+        );
+    }
+    let name = host.to_ascii_lowercase();
+    let name = name.strip_suffix('.').unwrap_or(&name);
+    let wildcard = name
+        .split_once('.')
+        .map(|(_, parent)| format!("*.{parent}"));
+    let mut names = plan.certs.iter().flat_map(|cert| cert.names.iter());
+    let known = names.any(|listed| {
+        let listed = listed.to_ascii_lowercase();
+        let listed = listed.strip_suffix('.').unwrap_or(&listed);
+        listed == name || wildcard.as_deref() == Some(listed)
+    });
+    match known {
+        true => Ok(()),
+        false => Err(format!(
+            "no certificate is for {name}, so the TLS handshake fails before a request is sent"
+        )),
     }
 }
 
@@ -596,7 +631,8 @@ impl View<'_> {
         let head = &self.response.head;
         let shown = |name: &[u8], tag: Known, value: &[u8]| {
             !tag.hop_by_hop()
-                && !tag.framing()
+                // How the body is coded is the config's doing; how it is framed is not.
+                && (!tag.framing() || tag == Known::ContentEncoding)
                 && name != b"content-range"
                 // The stand-in for a file's tag, which only the file could tell.
                 && !(tag == Known::ETag && value.starts_with(&ETAG[..ETAG.len() - 1]))

@@ -133,7 +133,7 @@ export interface ErrorRoute {
 export interface Step {
   /** Names the step in a trace. Stable while the steps before it stay where they are. */
   id: string;
-  name: string;
+  name: string | null;
   /** Null in a derived site. */
   pointer: string | null;
   /** The included file it is written in. */
@@ -352,6 +352,8 @@ export type Did = { refused?: number } & (
 
 export type Outcome =
   | { kind: "noListener"; reason: string }
+  /** The TLS handshake fails: there is no request to answer. */
+  | { kind: "noCertificate"; reason: string }
   | { kind: "noSite"; status: number; reason: string }
   | { kind: "noStep"; status: number; reason: string }
   /** `step` is absent when the request never got to one. */
