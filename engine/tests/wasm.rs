@@ -9,6 +9,7 @@ use std::fmt::Write;
 use std::path::Path;
 use std::process::Command;
 use support::corpus::cases;
+use support::odd::{Rng, Seeds, request};
 use support::scenes::{PORTS, scenes};
 use support::{Dir, examples};
 use upstreamer_playground::{convert, inspect, trace};
@@ -102,6 +103,17 @@ fn the_module_answers_as_this_build() {
             answers.add("trace", json!([text, "json", request]), answer);
         }
         answers.config(&text, "json", &none);
+    }
+    let (seeds, mut rng) = (Seeds::new(), Rng(1));
+    for _ in 0..1500 {
+        let (format, text) = seeds.input(&mut rng);
+        let report = inspect(&text, format, &none);
+        let mut request = request(&report, &mut rng);
+        request["now"] = NOW.into();
+        let answer = trace(&text, format, &request, &none, NOW);
+        answers.add("trace", json!([text, format, request]), answer);
+        answers.add("inspect", json!([text, format]), report);
+        answers.add("convert", json!([text, format]), convert(&text, format));
     }
 
     let dir = Dir::new();

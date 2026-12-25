@@ -1,14 +1,18 @@
 //! The real program, and the configs it and the engine are compared on.
 #![allow(dead_code)]
 
+use corpus::Case;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use upstreamer_playground::inspect;
 
 pub mod corpus;
 pub mod live;
+pub mod odd;
 pub mod scenes;
 
 /// The program to agree with: a release, or any build with the `kubernetes` feature, of the
@@ -114,4 +118,40 @@ pub fn site(routes: Value) -> Value {
         "version": 1,
         "sites": [{ "name": "a", "hosts": ["a.example"], "routes": routes }],
     })
+}
+
+/// Whether `inspect` says what `upstreamer check` prints, to the byte.
+pub fn agrees(case: &Case) -> Result<(), String> {
+    let dir = Dir::new();
+    let here = |text: &str| text.replace("@dir@", dir.path().to_str().unwrap());
+    let text = here(&case.text);
+    let file = format!("config.{}", case.format);
+    dir.write(&file, &text);
+    let mut includes = BTreeMap::new();
+    for (name, text) in &case.files {
+        dir.write(name, &here(text));
+        includes.insert(here(&format!("@dir@/{name}")), here(text));
+    }
+    let (status, stdout, stderr) = run(dir.path(), &["check", &file]);
+
+    let report = inspect(&text, case.format, &includes);
+    let ok = report["ok"].as_bool().unwrap();
+    let found = &report[if ok { "warnings" } else { "diagnostics" }];
+    let printed: String = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| format!("{}\n", d["text"].as_str().unwrap()))
+        .collect();
+    let summary = match report["summary"].as_str() {
+        Some(line) => format!("{line}\n"),
+        None => String::new(),
+    };
+    if (status, &stdout, &stderr) == (i32::from(!ok), &summary, &printed) {
+        return Ok(());
+    }
+    Err(format!(
+        "{} ({})\nprogram, exit {status}:\n{stdout}{stderr}engine, ok {ok}:\n{summary}{printed}",
+        case.name, case.format
+    ))
 }
