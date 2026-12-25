@@ -332,7 +332,7 @@ require_root() {
       "run this as root, or install for yourself alone: $AGAIN --to ~/.local/bin"
   fi
   die "$1 needs root, and $ROOT_NAME wants a password that nobody is here to type." \
-    "run it as root:  curl -fsSL $SITE | sudo sh${ARGUMENTS:+ -s --$ARGUMENTS}"
+    "run it as root:  $FROM | sudo sh${ARGUMENTS:+ -s --$ARGUMENTS}"
 }
 
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -732,6 +732,10 @@ ensure_program() {
       fi
       write_receipt "$VERSION" "$WANTED" ""
     fi
+    # what a run that was interrupted may have left
+    for spot in "$PLACE/.upstreamer.new" "$PLACE/.upstreamer.old"; do
+      if [ -e "$spot" ]; then must rm -f "$spot"; fi
+    done
     return
   fi
   if [ -n "$FOUND_VERSION" ] && older "$VERSION" "$FOUND_VERSION"; then
@@ -1055,7 +1059,7 @@ farewell() {
   gap
   if [ -e "$SHARE/uninstall.sh" ]; then
     dim "to remove it: sh $(short "$SHARE/uninstall.sh")"
-    dim "to update it, run the same curl command again."
+    dim "to update it: $FROM | sh"
     gap
   fi
 }
@@ -1389,7 +1393,9 @@ main() {
   # The first release that carries programs.
   OLDEST=0.13.0
   EVERYONE=/usr/local/bin ETC=/etc/upstreamer
-  AGAIN="curl -fsSL $SITE | sh -s --"
+  FROM="curl -fsSL $SITE"
+  if ! has curl && has wget; then FROM="wget -qO- $SITE"; fi
+  AGAIN="$FROM | sh -s --"
   TMP='' STAGED='' DOWNLOAD='' TERMINAL='' SCOPE=user ROOT_SAID=no USER_ID='' ROOT_QUIETLY=false
   NEWEST='' FOUND_SUM='' FOUND_VERSION='' LEFTOVER='' REASON='' PORT='' RECEIPT_SHOWN=no UNDO=no
   CR=$(printf '\r') LF='
@@ -1427,7 +1433,7 @@ main() {
   if [ "$COMMAND" = uninstall ]; then remove_installed || { gap; say "nothing was changed."; gap; }; exit 0; fi
   if [ -e /etc/NIXOS ] && [ -z "$TO" ]; then explain_nixos; exit 1; fi
   if [ "$COMMAND" = update ] && [ -z "$FOUND" ]; then
-    die "upstreamer is not installed here, so there is nothing to update." "to install it: curl -fsSL $SITE | sh"
+    die "upstreamer is not installed here, so there is nothing to update." "to install it: $FROM | sh"
   fi
   if [ "$SERVICE_WANTED" = yes ] && ! on_systemd; then
     die "a service needs systemd, and this machine does not run it." \

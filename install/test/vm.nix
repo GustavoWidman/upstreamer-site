@@ -73,9 +73,11 @@ let
     )
   );
 
+  # wget's own tests do not pass in a static build
+  wget = pkgs.pkgsStatic.wget.overrideAttrs { doCheck = false; };
   # For the images that lack them. ubuntu gets wget alone, so GNU wget is tried too.
   tools = pkgs.runCommand "tools" { } ''
-    install -D -t $out ${lib.getExe pkgs.pkgsStatic.curl} ${lib.getExe pkgs.pkgsStatic.wget} \
+    install -D -t $out ${lib.getExe pkgs.pkgsStatic.curl} ${lib.getExe wget} \
       ${pkgs.pkgsStatic.doas}/bin/doas
   '';
 
@@ -109,18 +111,16 @@ let
         machine.wait_for_unit("multi-user.target")
         for image in "${toString images}".split():
             machine.succeed(f"podman load --quiet --input {image}")
-        status, output = machine.execute(
-            "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && "
+        status, _ = machine.execute(
+            "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && set -o pipefail && "
             "SCREENS=/tmp/screens JOBS=8 python3 ${install}/test/scenarios.py ${releases} "
-            "--containers podman ${tools} ${only} >/tmp/log 2>&1",
+            "--containers podman ${tools} ${only} 2>&1 | tee /tmp/log >/dev/console",
             timeout=1500,
         )
-        machine.copy_from_machine("/tmp/log")
-        machine.copy_from_machine("/tmp/screens")
-        print(machine.succeed("cat /tmp/log"))
-        # the log is in the result either way, and the caller reads its last line
+        # a failure is in the result too, with its log, so it can be read there
         machine.succeed(f"echo {status} >/tmp/status")
-        machine.copy_from_machine("/tmp/status")
+        for name in ("log", "status", "screens"):
+            machine.copy_from_machine(f"/tmp/{name}")
       '';
     };
 in
