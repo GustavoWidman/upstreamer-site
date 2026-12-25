@@ -1,0 +1,57 @@
+---
+title: Install, update, and remove
+summary: One command for all three, and the same steps by hand.
+---
+
+```sh
+curl -fsSL https://upstreamer.r3dlust.com | sh
+```
+
+On a machine without upstreamer, this installs the newest release. On a machine that has it, it opens a menu: update, move to another version, or uninstall.
+
+You need Linux on x86_64 or aarch64, or a Mac with Apple silicon and macOS 14 or later. The Linux program is linked statically, so any distribution works.
+
+## Read the script first
+
+```sh
+curl -fsSL https://upstreamer.r3dlust.com/install.sh | less
+```
+
+It downloads the program from [the releases on GitHub](https://github.com/GustavoWidman/upstreamer/releases) and checks it against the `SHA256SUMS` published with it before it installs anything.
+
+## Without questions
+
+Options go after `sh -s --`:
+
+```sh
+curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.13.1 --yes
+curl -fsSL https://upstreamer.r3dlust.com | sh -s -- uninstall
+curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --help
+```
+
+## By hand
+
+```sh
+# on a Mac: file=upstreamer-aarch64-darwin
+file=upstreamer-$(uname -m)-linux
+curl -fL --remote-name-all "https://github.com/GustavoWidman/upstreamer/releases/latest/download/{$file,SHA256SUMS}"
+
+# on a Mac: shasum -a 256 -c
+grep "$file" SHA256SUMS | sha256sum -c && sudo install -m 755 "$file" /usr/local/bin/upstreamer
+```
+
+To remove it, delete `/usr/local/bin/upstreamer`.
+
+## With Nix
+
+On NixOS, use [the module](/docs/nixos). Anywhere else with flakes:
+
+```sh
+nix run github:GustavoWidman/upstreamer/stable -- example
+```
+
+The `stable` branch follows releases, and their builds are in the cache `https://cache.r3dlust.com`.
+
+## Next
+
+[Write your first site](/docs/first-site), or [run upstreamer as a service](/docs/service).
