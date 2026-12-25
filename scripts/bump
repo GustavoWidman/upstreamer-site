@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Moves the site to the newest release of upstreamer: the flake input, whose source the docs, the
+# numbers and the playground are made of, and the program of nix/release.json. The flake's
+# `versions` check fails when the two are not the same release.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+releases=https://github.com/GustavoWidman/upstreamer/releases
+newest=$(curl -fsSLo /dev/null -w '%{url_effective}' "$releases/latest")
+version=${newest##*/v}
+sums=$(curl -fsSL "$releases/download/v$version/SHA256SUMS")
+nix flake update upstreamer
+
+# shellcheck disable=SC2016 # the script is JavaScript, whose ${} are its own
+SUMS=$sums VERSION=$version bun -e '
+  const systems = ["aarch64-darwin", "aarch64-linux", "x86_64-linux"];
+  const sums = process.env.SUMS.trim().split("\n").map((line) => line.split(/\s+\*?/));
+  const sha256 = Object.fromEntries(
+    systems.map((system) => {
+      const sum = sums.find(([, file]) => file === `upstreamer-${system}`)?.[0];
+      if (!/^[0-9a-f]{64}$/.test(sum ?? "")) throw new Error(`no checksum for ${system}`);
+      return [system, sum];
+    }),
+  );
+  const release = { version: process.env.VERSION, sha256 };
+  await Bun.write("nix/release.json", `${JSON.stringify(release, null, 2)}\n`);
+'
+echo "upstreamer $version"

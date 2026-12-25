@@ -27,12 +27,22 @@
       imports = [ devshell.flakeModule ];
 
       perSystem =
-        { pkgs, ... }:
+        { pkgs, lib, ... }:
         let
           release = pkgs.callPackage ./nix/release.nix { };
         in
         {
           packages = { inherit release; };
+
+          # The source the docs are made from and the program they are checked with.
+          checks.versions =
+            let
+              source = (lib.importTOML "${upstreamer}/Cargo.toml").package.version;
+            in
+            assert lib.assertMsg (
+              source == release.version
+            ) "upstreamer's source is ${source} and its program ${release.version}: run scripts/bump";
+            pkgs.emptyFile;
 
           devshells.default = {
             packages = with pkgs; [
