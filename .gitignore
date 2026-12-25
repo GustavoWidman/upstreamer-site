@@ -1,0 +1,8 @@
+/result*
+/.direnv
+/dist
+/.astro
+/target
+/engine/target
+node_modules
+.DS_Store
