@@ -1,0 +1,258 @@
+//! Child of `route`: the step loop of upstreamer's `run_block`, which also writes down what
+//! each step did. Conditions and actions run through `eval` and `apply`, upstreamer's own.
+
+use super::*;
+use crate::exchange::PendingOp;
+use crate::plan::KeyPlan;
+use crate::plan::template::{Part, Placeholder, Template};
+use crate::play::json;
+use crate::play::tape::{self, lossy};
+use serde_json::Value;
+
+pub(super) fn run_block<'p>(
+    plan: &'p Plan,
+    block: &'p Block,
+    ex: &mut Exchange,
+    fx: &mut Effects<'_>,
+) -> Flow<'p> {
+    for step in block.steps.iter() {
+        let id = step.name.as_deref().unwrap_or_default();
+        let because = step.when.as_ref().map(|cond| explain(plan, cond, ex, fx));
+        ex.captures.clear();
+        if let Some(cond) = &step.when
+            && !eval(plan, cond, ex, fx)
+        {
+            tape::step(id, false, because, ex.error.is_some());
+            continue;
+        }
+        let at = tape::step(id, true, because, ex.error.is_some());
+        let before = Before::of(&step.action, ex, fx);
+        if let Action::Block(nested) = &step.action {
+            let of = match nested.kind {
+                BlockKind::Seq => "routes",
+                BlockKind::First => "firstOf",
+            };
+            tape::did(at, json!({ "kind": "enter", "block": of }));
+        }
+        let flow = apply(plan, &step.action, ex, fx);
+        if !matches!(step.action, Action::Block(_)) {
+            tape::did(at, before.after(plan, &step.action, &flow, ex));
+        }
+        if let Flow::Answer(outcome) = flow {
+            return Flow::Answer(outcome);
+        }
+        if block.kind == BlockKind::First {
+            break;
+        }
+    }
+    Flow::Next
+}
+
+/// A condition with what each of its tests looked at and whether it held. Every test is
+/// evaluated, also those a request never gets to because an earlier one settled the matter.
+fn explain(plan: &Plan, cond: &Cond, ex: &mut Exchange, fx: &mut Effects<'_>) -> Value {
+    let ok = eval(plan, cond, ex, fx);
+    let (test, of) = match cond {
+        Cond::Test(t) => return tested(t, ok, ex, fx),
+        Cond::All(of) => ("all", of),
+        Cond::Any(of) => ("any", of),
+        Cond::None(of) => ("none", of),
+    };
+    let of: Vec<Value> = of.iter().map(|c| explain(plan, c, ex, fx)).collect();
+    json!({ "test": test, "ok": ok, "of": of })
+}
+
+fn tested(t: &Test, ok: bool, ex: &mut Exchange, fx: &Effects<'_>) -> Value {
+    let header = |ex: &mut Exchange, name: &HeaderName| {
+        let got = joined(ex, name, lossy).map_or(Value::Null, Value::from);
+        (Some(lossy(&name.name)), got)
+    };
+    let (test, (name, got)) = match t {
+        Test::Path(_) => ("path", (None, lossy(ex.req.path().as_bytes()).into())),
+        Test::PathRegex { .. } => ("pathRegex", (None, lossy(ex.req.path().as_bytes()).into())),
+        Test::Method(_) => ("method", (None, lossy(ex.req.method_bytes()).into())),
+        Test::Header { name, .. } => ("header", header(ex, name)),
+        Test::HeaderRegex { name, .. } => ("headerRegex", header(ex, name)),
+        Test::Query { key, .. } => {
+            let got: Vec<String> = query_values(ex.req.query(), key).map(lossy).collect();
+            let got = match got.is_empty() {
+                true => Value::Null,
+                false => got.join(", ").into(),
+            };
+            ("query", (Some(lossy(key)), got))
+        }
+        Test::ValueIn { value, .. } => {
+            let span = value.expand(ex);
+            ("value", (None, lossy(ex.arena.get(span)).into()))
+        }
+        Test::ValueRegex { value, .. } => {
+            let span = value.expand(ex);
+            ("valueRegex", (None, lossy(ex.arena.get(span)).into()))
+        }
+        Test::File(probe) => ("file", (None, candidates(probe, ex).join(", ").into())),
+        Test::After(_) => ("after", (None, fx.now.into())),
+    };
+    match name {
+        Some(name) => json!({ "test": test, "name": name, "got": got, "ok": ok }),
+        None => json!({ "test": test, "got": got, "ok": ok }),
+    }
+}
+
+fn candidates(probe: &FileProbe, ex: &mut Exchange) -> Vec<String> {
+    let root = probe.root.expand(ex);
+    let root = lossy(ex.arena.get(root));
+    probe
+        .paths
+        .iter()
+        .map(|path| {
+            let rel = path.expand(ex);
+            let rel = lossy(ex.arena.get(rel));
+            format!(
+                "{}/{}",
+                root.trim_end_matches('/'),
+                rel.trim_start_matches('/')
+            )
+        })
+        .collect()
+}
+
+/// What an action's effect is told apart from.
+struct Before {
+    uri: String,
+    pending: usize,
+    probed: Option<(Vec<String>, Option<String>)>,
+}
+
+impl Before {
+    fn of(action: &Action, ex: &mut Exchange, fx: &mut Effects<'_>) -> Before {
+        let probed = match action {
+            Action::TryFiles(probe) => {
+                let tried = candidates(probe, ex);
+                let found = probe_first(probe, ex, fx).map(|span| lossy(ex.arena.get(span)));
+                Some((tried, found))
+            }
+            _ => None,
+        };
+        Before {
+            uri: uri(ex),
+            pending: ex.pending.ops.len(),
+            probed,
+        }
+    }
+
+    fn after(self, plan: &Plan, action: &Action, flow: &Flow<'_>, ex: &mut Exchange) -> Value {
+        let mut did = match action {
+            Action::Set(assigns) => {
+                let vars: serde_json::Map<String, Value> = assigns
+                    .iter()
+                    .map(|(id, _)| {
+                        let name = plan.var_names[usize::from(id.0)].to_string();
+                        (name, lossy(ex.var(*id).unwrap_or_default()).into())
+                    })
+                    .collect();
+                json!({ "kind": "set", "vars": vars })
+            }
+            Action::Rewrite(_) | Action::StripPrefix(_) => {
+                json!({ "kind": "rewrite", "from": self.uri, "to": uri(ex) })
+            }
+            Action::TryFiles(_) => {
+                let (tried, found) = self.probed.unwrap_or_default();
+                json!({
+                    "kind": "tryFiles", "tried": tried, "found": found,
+                    "from": self.uri, "to": uri(ex),
+                })
+            }
+            Action::ResponseHeaders(_) => {
+                let edits: Vec<Value> = ex.pending.ops[self.pending..]
+                    .iter()
+                    .map(|op| pending(op, ex))
+                    .collect();
+                json!({ "kind": "responseHeaders", "edits": edits })
+            }
+            Action::RequestHeaders(ops) => {
+                let edits: Vec<Value> = ops
+                    .iter()
+                    .map(|op| {
+                        let value = op.value.as_ref().and(ex.req.fields.values(&op.name).last());
+                        json!({ "name": lossy(&op.name.name), "value": value.map(lossy) })
+                    })
+                    .collect();
+                json!({ "kind": "requestHeaders", "edits": edits })
+            }
+            Action::Encode(set) => {
+                let encodings: Vec<String> = set.iter().map(|e| lossy(e.token())).collect();
+                json!({ "kind": "encode", "encodings": encodings })
+            }
+            Action::Limit(limit) => {
+                let key = key_text(&limit.key, ex);
+                json!({ "kind": "limit", "shared": key.is_none(), "key": key })
+            }
+            Action::Answer(..) => match flow {
+                Flow::Answer(outcome) => answered(outcome, ex),
+                Flow::Next => Value::Null,
+            },
+            Action::Block(_) => Value::Null,
+        };
+        // A rewrite to something that is no path answers 400 where it stands.
+        if let (Flow::Answer(Outcome::Error(status)), Some(did)) = (flow, did.as_object_mut())
+            && !matches!(action, Action::Answer(..))
+        {
+            did.insert("refused".into(), status.code().into());
+        }
+        did
+    }
+}
+
+fn answered(outcome: &Outcome<'_>, ex: &Exchange) -> Value {
+    let text = |span: &ASpan| lossy(ex.arena.get(*span));
+    match outcome {
+        Outcome::Proxy(_) => json!({ "kind": "answer", "with": "proxy" }),
+        Outcome::Files { root, .. } => {
+            json!({ "kind": "answer", "with": "files", "root": text(root) })
+        }
+        Outcome::Respond { status, body } => json!({
+            "kind": "answer", "with": "respond", "status": status.code(), "body": text(body),
+        }),
+        Outcome::Redirect { status, location } => json!({
+            "kind": "answer", "with": "redirect", "status": status.code(), "location": text(location),
+        }),
+        Outcome::Error(status) => {
+            json!({ "kind": "answer", "with": "error", "status": status.code() })
+        }
+        Outcome::Metrics => json!({ "kind": "answer", "with": "metrics" }),
+        Outcome::AcmeChallenge => json!({ "kind": "answer", "with": "acmeChallenge" }),
+    }
+}
+
+fn pending(op: &PendingOp, ex: &Exchange) -> Value {
+    json!({
+        "name": lossy(ex.arena.get(op.name)),
+        "value": op.value.map(|value| lossy(ex.arena.get(value))),
+    })
+}
+
+/// A request's key under a `limit` step or a hash policy. `None` for a constant, which is
+/// every request's.
+pub(crate) fn key_text(key: &KeyPlan, ex: &mut Exchange) -> Option<String> {
+    let span = match key {
+        KeyPlan::Const(_) => return None,
+        KeyPlan::Template(template) => template.expand(ex),
+        KeyPlan::RemoteHost => placeholder(Placeholder::RemoteHost, ex),
+        KeyPlan::RemoteNet => placeholder(Placeholder::RemoteNet, ex),
+        KeyPlan::Header(name) => placeholder(Placeholder::Header(name.clone()), ex),
+    };
+    Some(lossy(ex.arena.get(span)))
+}
+
+fn placeholder(placeholder: Placeholder, ex: &mut Exchange) -> ASpan {
+    Template::from_parts(vec![Part::Ph(placeholder)]).expand(ex)
+}
+
+/// The path and query the next step sees.
+fn uri(ex: &Exchange) -> String {
+    let path = lossy(ex.req.path().as_bytes());
+    match ex.req.query() {
+        Some(query) => format!("{path}?{}", lossy(query)),
+        None => path,
+    }
+}

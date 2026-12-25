@@ -1,0 +1,11 @@
+[package]
+name = "rustc-hash"
+version = "0.0.0"
+edition = "2024"
+description = "rustc-hash's 64-bit hash on every target, wasm32 included"
+license = "MIT"
+publish = false
+
+[lib]
+test = false
+doctest = false

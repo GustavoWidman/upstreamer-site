@@ -1,0 +1,39 @@
+//! One core that serves one request at a moment the visitor picks.
+
+use crate::limit::Limiters;
+use crate::metrics::Counters;
+use crate::plan::{OriginId, Plan};
+use crate::runtime::RegexCaches;
+use crate::stand::catalog::Catalog;
+use crate::stand::pool::Pools;
+use crate::upstream::Upstreams;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::sync::Arc;
+
+pub(crate) struct Core {
+    pub index: usize,
+    pub regex: RefCell<RegexCaches>,
+    pub catalog: RefCell<Catalog>,
+    pub upstreams: Pools,
+    pub clock: Clock,
+    /// Origins that refuse connections.
+    pub down: Vec<OriginId>,
+}
+
+pub(crate) struct Clock {
+    pub unix: Cell<i64>,
+    pub mono: Cell<u32>,
+}
+
+pub(crate) struct CoreSnapshot {
+    pub plan: Rc<Plan>,
+    pub limits: Arc<Limiters>,
+    pub upstreams: Arc<Upstreams>,
+    pub metrics: Option<Counters>,
+}
+
+/// Time stands still: every bucket of a `limit` step is as full as it was at the start.
+pub(crate) fn monotonic_nanos() -> u64 {
+    1
+}

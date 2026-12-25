@@ -1,0 +1,88 @@
+//! Child of `plan::load`: upstreamer's `load` and `check` for a config that is a text, not a
+//! file. The includes come from the caller, and what was compiled comes back beside the report.
+
+use super::*;
+use crate::plan::compile::Sources;
+
+pub(crate) struct Checked {
+    pub plan: Plan,
+    pub config: config::Config,
+    pub doc: Document,
+    pub report: crate::CheckReport,
+}
+
+pub(crate) fn check_text(
+    path: &Path,
+    format: Format,
+    bytes: &[u8],
+    sources: &dyn Sources,
+) -> Result<Checked, Vec<Diagnostic>> {
+    let Parsed { value: config, doc } = config::parse_config(format, bytes).map_err(|e| {
+        let d = schema_diagnostic(path, e);
+        vec![match config::document(format, bytes) {
+            Some(doc) => d.locate(&doc),
+            None => d,
+        }]
+    })?;
+    let in_config = |diagnostics: Vec<Diagnostic>| -> Vec<Diagnostic> {
+        diagnostics
+            .into_iter()
+            .map(|mut d| {
+                if d.file.is_none() {
+                    d.file = Some(path.to_path_buf());
+                }
+                if d.file.as_deref() == Some(path) {
+                    d.locate(&doc)
+                } else {
+                    d
+                }
+            })
+            .collect()
+    };
+    if config.version != 1 {
+        let message = format!(
+            "unsupported config version {}; this upstreamer reads version 1",
+            config.version
+        );
+        return Err(in_config(vec![Diagnostic::error(
+            Some(path),
+            "/version",
+            message,
+        )]));
+    }
+    let (plan, warnings) = match compile::compile(&config, sources, 0) {
+        Ok((plan, warnings)) => (plan, in_config(warnings)),
+        Err(diagnostics) => return Err(in_config(diagnostics)),
+    };
+    let sites = &plan.sites[..plan.user_sites as usize];
+    let costs = Costs {
+        pools: plan.pools.len(),
+        origins: plan.origins.len(),
+        probed: plan.origins.iter().filter(|o| o.probe.is_some()).count(),
+        limits: plan.limits.len(),
+        limit_bytes: plan.limits.iter().map(|l| l.slots as usize * 8).sum(),
+        series: plan.metrics.then(|| crate::metrics::series(&plan)),
+        sources: plan.sources.len(),
+    };
+    let report = crate::CheckReport {
+        sites: sites.len(),
+        steps: sites
+            .iter()
+            .map(|s| {
+                count_steps(&s.routes)
+                    + s.errors
+                        .iter()
+                        .map(|e| count_steps(&e.routes))
+                        .sum::<usize>()
+            })
+            .sum(),
+        warnings,
+        costs,
+    };
+    Ok(Checked {
+        plan,
+        config,
+        doc,
+        report,
+    })
+}
