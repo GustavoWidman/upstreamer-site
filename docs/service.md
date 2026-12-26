@@ -31,6 +31,9 @@ On Linux the installer offers to set this up. These are the same steps by hand.
    CapabilityBoundingSet=CAP_NET_BIND_SERVICE
    LimitNOFILE=1048576
    FileDescriptorStoreMax=4096
+
+   [Install]
+   WantedBy=multi-user.target
    ```
 
 3. Start it now and at every boot:
