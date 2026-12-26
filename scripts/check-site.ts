@@ -188,8 +188,9 @@ async function checkLinks(): Promise<number> {
   for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
     const { body, headers } = await get(path);
     if (!headers.get("content-type")?.startsWith("text/html")) continue;
+    // A block of json is data: no browser runs it, so the policy has nothing to refuse.
     expect(
-      !/<script(?![^>]*\ssrc=)/.test(body.toString()),
+      !/<script(?![^>]*\ssrc=)(?! type="application\/json")/.test(body.toString()),
       `${path} has a script the policy refuses`,
     );
     for (const [, raw = ""] of body.toString().matchAll(/\s(?:href|src)="([^"]+)"/g)) {
