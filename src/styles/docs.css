@@ -44,16 +44,11 @@
   display: none;
 }
 
-/* The opening of a page: the title, and one part of the machine beside it. */
+/* The opening of a page: one part of the machine, and the title under it on a phone. */
 .title {
-  position: relative;
-  z-index: 1;
   display: grid;
   gap: 14px;
-  align-content: end;
-  min-height: 208px;
-  padding: 24px 0 8px;
-  pointer-events: none;
+  padding: 132px 0 8px;
 }
 .title h1 {
   max-width: 7em;
@@ -67,13 +62,13 @@
 }
 .docs aside {
   position: absolute;
-  top: calc(var(--header) + 4px);
-  right: calc(var(--side) * -0.5);
+  top: calc(var(--header) + 2px);
+  left: calc(var(--side) - 8px);
 }
 .part {
   display: block;
-  width: 168px;
-  height: 168px;
+  width: 128px;
+  height: 128px;
 }
 .sections,
 .take {
@@ -164,6 +159,12 @@
   width: max-content;
   min-width: 100%;
   line-height: 1.5;
+}
+@media (max-width: 899px) {
+  /* The install command fits beside the button of an iPhone's width. */
+  .code pre code {
+    font-size: 13px;
+  }
 }
 .code .dim {
   color: var(--dim);
@@ -425,28 +426,28 @@
     min-width: 5.2em;
     white-space: normal;
   }
-  .table.keys :is(table, tbody, tr, td) {
+  .table:is(.keys, .facts) :is(table, tbody, tr, td) {
     display: block;
   }
-  .table.keys thead {
+  .table:is(.keys, .facts) thead {
     display: none;
   }
-  .table.keys tr {
+  .table:is(.keys, .facts) tr {
     padding: 14px 0;
     border-top: 1px solid var(--edge);
   }
-  .table.keys td {
+  .table:is(.keys, .facts) td {
     display: inline;
     padding: 0;
     border: 0;
   }
-  .table.keys td:nth-child(1) {
+  .table:is(.keys, .facts) td:nth-child(1) {
     margin-right: 10px;
   }
-  .table.keys td:nth-child(2) {
+  .table:is(.keys, .facts) td:nth-child(2) {
     color: var(--dim);
   }
-  .table.keys td:nth-child(3) {
+  .table:is(.keys, .facts) td:nth-child(3) {
     display: block;
     margin-top: 6px;
     font-size: 17px;
@@ -521,7 +522,6 @@
   }
   .title {
     gap: 18px;
-    min-height: 0;
     padding: 12px 0 20px;
   }
   .title h1 {
@@ -572,6 +572,9 @@
   .code figcaption {
     padding: 0 20px 6px;
   }
+  .table.facts td:nth-child(1) {
+    white-space: nowrap;
+  }
   .table.keys td:nth-child(1) {
     width: 24%;
   }
@@ -597,7 +600,7 @@
   .docs aside {
     position: sticky;
     top: var(--header);
-    right: auto;
+    left: auto;
     display: block;
     height: calc(100svh - var(--header));
     padding-bottom: 32px;

@@ -1,10 +1,11 @@
 import { satteri, satteriHeadingIdsPlugin } from "@astrojs/markdown-satteri";
 import type { HastPluginDefinition } from "satteri";
 
-/** The names of a table's columns say how it is laid out on a narrow screen. */
-function kindOf(columns: string[]): string {
+/** What a table holds says how it is laid out on a narrow screen. */
+function kindOf(columns: string[], hasNumbers: boolean): string {
   if (columns.join(" ") === "key default meaning") return "keys";
-  return columns.length === 2 ? "pairs" : "figures";
+  if (hasNumbers) return "figures";
+  return columns.length > 2 ? "facts" : "pairs";
 }
 
 /**
@@ -47,10 +48,11 @@ function structure(): HastPluginDefinition {
                 (child as typeof table).tagName === name,
             );
           const head = elements(table, "thead").flatMap((part) => elements(part, "tr"));
-          const columns = head
-            .flatMap((row) => elements(row, "th"))
-            .map((cell) => context.textContent(cell));
-          const kind = kindOf(columns);
+          const cells = head.flatMap((row) => elements(row, "th"));
+          const kind = kindOf(
+            cells.map((cell) => context.textContent(cell)),
+            cells.some((cell) => /right/.test(JSON.stringify(cell.properties))),
+          );
           if (kind === "keys") {
             const rows = elements(table, "tbody").flatMap((part) => elements(part, "tr"));
             for (const row of rows) {
