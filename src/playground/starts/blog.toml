@@ -1,0 +1,20 @@
+version = 1
+acme.stateDirectory = "/var/lib/upstreamer"
+
+[[sites]]
+name = "blog"
+hosts = ["blog.example.com"]
+tls.acme.email = "ops@example.com"
+
+# The pages are the same for everyone.
+[[sites.routes]]
+requestHeaders.Cookie = false
+
+# Take every origin down: for a day, nobody notices.
+[[sites.routes]]
+name = "pages"
+proxy.to = ["http://10.0.3.1:8080", "http://10.0.3.2:8080"]
+[sites.routes.proxy.cache]
+ttl = "5s"
+staleWhileRevalidate = "10s"
+staleIfError = "24h"
