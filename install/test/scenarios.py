@@ -1270,6 +1270,7 @@ program=$1 share=$2 killer=$3 older=$4 new=$5; shift 5
 export COUNT="$HOME/count" REAL_PATH="$PATH"
 mkdir "$HOME/killers"
 for c in mkdir mv ln rm rmdir chmod systemctl; do
+  command -v "$c" >/dev/null || continue
   printf %s "$killer" >"$HOME/killers/$c"; chmod +x "$HOME/killers/$c"
 done
 sum() { { sha256sum <"$1" || shasum -a 256 <"$1"; } 2>/dev/null | cut -d ' ' -f 1; }
