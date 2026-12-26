@@ -5,6 +5,8 @@
   display: grid;
   position: relative;
   height: 100svh;
+  /* Nothing but the ground shows behind the bar of a browser that lets the page through. */
+  margin-bottom: calc(100lvh - 100svh);
   padding-top: var(--header);
   grid-template: "machine" minmax(0, 50fr) "tabs" auto "panel" minmax(0, 50fr) / minmax(0, 1fr);
 }

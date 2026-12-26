@@ -110,6 +110,8 @@ const wheels = new Map<string, string>();
 const origins = new Map<string, string>();
 
 const FLASH = 0.16;
+/** How coral a part is that takes `rate` requests a second: half at `half`, and never quite all. */
+const heatAt = (rate: number, half: number): number => rate / (rate + half);
 const TURN = Math.PI * 2;
 
 function look(key: string): Look {
@@ -128,8 +130,8 @@ function look(key: string): Look {
   const rate = meters.ran.rate(time) + meters.refused.rate(time);
   const since = time - Math.max(meters.ran.last, meters.refused.last);
   const flash = Math.exp(-since / FLASH) * 0.5;
-  const heat = Math.min(1, rate);
-  return { heat, light: (0.72 + 0.28 * heat + flash) * chosen };
+  const heat = heatAt(rate, 7);
+  return { heat, light: (0.74 + 0.3 * heat + flash) * chosen };
 }
 
 function wheelLook(origin: string, key: string, chosen: number): Look {
@@ -145,7 +147,7 @@ function wheelLook(origin: string, key: string, chosen: number): Look {
   const out = state.out(traffic.now);
   // Each request turns a wheel on by one blade, up to a speed the eye can follow.
   const speed = Math.min(11, (rate / 9) * TURN) * (state.condition === "slow" ? 0.35 : 1);
-  const heat = Math.min(1, rate / 1.5);
+  const heat = heatAt(rate, 3);
   return { heat, light: (out ? 0.35 : 0.75 + 0.35 * heat) * chosenRow, speed };
 }
 

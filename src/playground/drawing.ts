@@ -93,6 +93,8 @@ interface Fitted {
   y: number;
   /** From 0, not there, to 1. */
   size: number;
+  /** Seconds until it begins to grow. */
+  wait: number;
   gone: boolean;
   heat: number;
   light: number;
@@ -104,12 +106,16 @@ interface Hung {
   y: number;
   radius: number;
   size: number;
+  wait: number;
   gone: boolean;
   heat: number;
   light: number;
   angle: number;
   speed: number;
 }
+
+/** Seconds between a part and the next, where all of them are new. */
+const STAGGER = 0.07;
 
 const near = (from: number, to: number, share: number): number => from + (to - from) * share;
 
@@ -142,16 +148,17 @@ export class Drawing {
   /** Takes the places of the parts. New ones grow on the shaft, and old ones leave it. */
   place(layout: Layout): void {
     this.layout = layout;
-    const first = this.fitted.size === 0;
+    const { parts } = layout;
+    const fresh = parts.every((slot, n) => n === 0 || !this.fitted.has(slot.key));
     const keys = new Set(layout.parts.map((slot) => slot.key));
     for (const [key, one] of this.fitted) one.gone = !keys.has(key);
-    for (const slot of layout.parts) {
+    for (const [n, slot] of layout.parts.entries()) {
       const old = this.fitted.get(slot.key);
       if (old) Object.assign(old, { slot, gone: false });
       else {
         const { y } = slot;
-        const size = first ? 1 : 0;
-        this.fitted.set(slot.key, { slot, size, y, gone: false, heat: 0, light: 1 });
+        const wait = fresh ? n * STAGGER : 0;
+        this.fitted.set(slot.key, { slot, size: 0, wait, y, gone: false, heat: 0, light: 1 });
       }
     }
     const wheels = new Set(layout.wheels.map((slot) => slot.key));
@@ -161,9 +168,12 @@ export class Drawing {
       if (old) Object.assign(old, { slot, gone: false });
       else {
         const { x, y, radius } = slot;
-        const [size, angle] = [first ? 1 : 0, this.hung.size * 0.7];
+        const angle = this.hung.size * 0.7;
+        // The wheels of a step come right after it.
+        const step = parts.findIndex((part) => slot.key.startsWith(`${part.key} `));
+        const wait = fresh ? (step + 1) * STAGGER : 0;
         const look = { heat: 0, light: 1, speed: 0 };
-        this.hung.set(slot.key, { slot, x, y, radius, size, angle, gone: false, ...look });
+        this.hung.set(slot.key, { slot, x, y, radius, size: 0, wait, angle, gone: false, ...look });
       }
     }
     this.wake();
@@ -223,7 +233,9 @@ export class Drawing {
     const part = scale / UNIT;
     for (const [key, one] of this.fitted) {
       const look = show.look(key);
-      const to = one.gone ? 0 : 1;
+      one.wait -= still ? Infinity : seconds;
+      const to = one.gone || one.wait > 0 ? 0 : 1;
+      if (one.wait > 0) moving = true;
       one.size = near(one.size, to, quick);
       one.y = near(one.y, one.slot.y, quick);
       one.heat = near(one.heat, look.heat, quick);
@@ -305,7 +317,9 @@ export class Drawing {
     const ends = new Map<number, { end: number; radius: number }>();
     for (const [key, one] of this.hung) {
       const look = show.look(key);
-      const to = one.gone ? 0 : 1;
+      one.wait -= still ? Infinity : seconds;
+      const to = one.gone || one.wait > 0 ? 0 : 1;
+      if (one.wait > 0) moving = true;
       one.size = near(one.size, to, quick);
       if (one.gone && one.size < 0.02) {
         this.hung.delete(key);
