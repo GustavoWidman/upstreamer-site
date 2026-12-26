@@ -26,7 +26,7 @@ It downloads the program from [the releases on GitHub](https://github.com/Gustav
 Options go after `sh -s --`. With `--yes` it asks nothing in a terminal either. Only `sudo` may still ask for your password:
 
 ```sh
-curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.15.0 --yes
+curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.16.0 --yes
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- uninstall --yes
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --help
 ```
@@ -42,7 +42,7 @@ curl -fL --remote-name-all "https://github.com/GustavoWidman/upstreamer/releases
 grep "$file" SHA256SUMS | sha256sum -c && sudo install -m 755 "$file" /usr/local/bin/upstreamer
 ```
 
-To remove it, delete `/usr/local/bin/upstreamer`.
+To remove it, delete `/usr/local/bin/upstreamer`. If it runs as a service, [remove that first](/docs/service#remove-it).
 
 ## With Nix
 

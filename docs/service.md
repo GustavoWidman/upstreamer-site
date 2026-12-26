@@ -67,3 +67,13 @@ To change the config or the program, reload instead. A reload [closes nothing](/
 ## Open the firewall
 
 Open TCP ports 80 and 443, and UDP port 443 for HTTP/3.
+
+## Remove it
+
+```sh
+sudo systemctl disable --now upstreamer
+sudo rm /etc/systemd/system/upstreamer.service
+sudo systemctl daemon-reload
+```
+
+Stop the service before you delete its unit, as above. Your config stays in `/etc/upstreamer`, and certificates and other state in `/var/lib/upstreamer`.
