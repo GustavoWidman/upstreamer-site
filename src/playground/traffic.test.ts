@@ -1,0 +1,384 @@
+import { describe, expect, test } from "bun:test";
+
+import { Balancer, sequence } from "./balance";
+import { Buckets } from "./bucket";
+import type { Course, End } from "./course";
+import type { Limit, Origin, Policy, Pool, Probe } from "./engine-types";
+import { Traffic, type Rules } from "./traffic";
+
+/** A generator that gives the same numbers in every run. */
+function seeded(seed = 7): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 48271) % 2147483647;
+    return state / 2147483647;
+  };
+}
+
+const PROBE: Probe = {
+  path: "/healthz",
+  host: null,
+  intervalMs: 5000,
+  timeoutMs: 2000,
+  expect: [[200, 399]],
+  healthyAfter: 2,
+  unhealthyAfter: 3,
+};
+
+const origin = (id: string, probe: Probe | null = null): Origin => ({
+  id,
+  url: `http://${id}:3000`,
+  host: id,
+  port: 3000,
+  tls: null,
+  idleMs: 120_000,
+  probe,
+  pools: ["pool"],
+  steps: [],
+});
+
+const pool = (weights: Record<string, number>, over: Partial<Pool> = {}): Pool => ({
+  id: "pool",
+  policy: "roundRobin",
+  key: null,
+  members: Object.entries(weights).map(([id, weight]) => ({ origin: id, weight })),
+  source: null,
+  retries: 1,
+  failStatuses: [],
+  passive: { maxFails: 3, cooldownMs: 10_000 },
+  steps: ["proxy"],
+  ...over,
+});
+
+const limit = (rate: string, burst: number): Limit => ({
+  id: "limit",
+  step: "limit",
+  rate,
+  burst,
+  key: "{remote_net}",
+  shared: false,
+  keys: 65_536,
+  bytes: 0,
+});
+
+type Proxied = Extract<End, { kind: "proxy" }>;
+type Changes = Partial<Omit<Course, "end">> & { end?: Partial<Proxied> | End };
+
+function course(over: Changes = {}): Course {
+  return {
+    site: "site",
+    passes: [],
+    refused: {},
+    replayable: true,
+    ...over,
+    end: {
+      kind: "proxy",
+      step: "proxy",
+      pool: "pool",
+      origin: null,
+      preferred: [],
+      unreachable: { status: 502, passes: [] },
+      nobody: { status: 503, passes: [] },
+      ...over.end,
+    } as End,
+  };
+}
+
+function traffic(rules: Partial<Rules>, seed?: number): Traffic {
+  const made = new Traffic({ travel: () => 0.05, random: seeded(seed) });
+  made.load({ pools: [], origins: [], limits: [], ...rules });
+  return made;
+}
+
+/** Runs `rate` requests a second of one course for `seconds`, and gives what each origin got. */
+function run(made: Traffic, one: Course, rate: number, seconds: number, step = 1 / 60) {
+  made.next = () => one;
+  made.rate = rate;
+  // Half a gap short of the end, so that the last request is not one more than asked for.
+  const until = made.now + seconds - 0.5 / rate;
+  while (made.now < until) made.advance(Math.min(until, made.now + step));
+  made.rate = 0;
+  made.advance(made.now + 10);
+}
+
+const asked = (made: Traffic, id: string) => made.origin(id)!.asked.total;
+
+describe("weights", () => {
+  test("the sequence is the one of upstreamer's own tests", () => {
+    expect(sequence([1, 1, 1])).toEqual([0, 1, 2]);
+    expect(sequence([7, 7])).toEqual([0, 1]);
+    expect(sequence([5, 1, 1])).toEqual([0, 0, 1, 0, 2, 0, 0]);
+    expect(sequence([2, 0, 1])).toEqual([0, 2, 0]);
+    expect(sequence([])).toEqual([]);
+    expect(sequence([0, 0])).toEqual([]);
+    const long = sequence([1000, 999, 1]);
+    expect(long.length).toBeLessThanOrEqual(4098);
+    expect(long.filter((i) => i === 2)).toHaveLength(1);
+  });
+
+  test("round robin gives an origin of weight 3 three times the share", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 3 })] });
+    run(made, course(), 40, 10);
+    expect(asked(made, "a")).toBe(100);
+    expect(asked(made, "b")).toBe(300);
+    expect(made.statuses).toEqual(new Map([[200, 400]]));
+  });
+
+  test("weight 0 is out of rotation", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 0, b: 1 })] });
+    run(made, course(), 40, 1);
+    expect(asked(made, "a")).toBe(0);
+  });
+});
+
+describe("policies", () => {
+  const pick = (policy: Policy, busy: Record<string, number>, balancer: Balancer) =>
+    balancer.pick({
+      policy,
+      preferred: [],
+      tried: [],
+      random: seeded(3),
+      standing: (id) => ({ busy: busy[id]!, probeDown: false, ejected: false }),
+    });
+
+  test("least requests counts requests in flight for the weight", () => {
+    const members = [
+      { origin: "a", weight: 1 },
+      { origin: "b", weight: 4 },
+    ];
+    expect(pick("leastRequests", { a: 2, b: 7 }, new Balancer(members))).toBe("b");
+    expect(pick("leastRequests", { a: 1, b: 5 }, new Balancer(members))).toBe("a");
+  });
+
+  test("least requests breaks ties in turn", () => {
+    const balancer = new Balancer(["a", "b", "c"].map((id) => ({ origin: id, weight: 1 })));
+    const idle = { a: 0, b: 0, c: 0 };
+    expect([1, 2, 3, 4].map(() => pick("leastRequests", idle, balancer))).toEqual([
+      "a",
+      "b",
+      "c",
+      "a",
+    ]);
+  });
+
+  for (const policy of ["leastRequests", "p2c"] as const) {
+    test(`${policy} sends a slow origin less than round robin does`, () => {
+      const share = (which: Policy) => {
+        const ids = ["a", "b", "c"];
+        const made = traffic({
+          origins: ids.map((id) => origin(id)),
+          pools: [pool({ a: 1, b: 1, c: 1 }, { policy: which })],
+        });
+        made.put("a", "slow");
+        run(made, course(), 40, 20);
+        return asked(made, "a") / 800;
+      };
+      expect(share("roundRobin")).toBeCloseTo(1 / 3, 2);
+      expect(share(policy)).toBeLessThan(0.22);
+    });
+  }
+
+  test("two choices only compares the two it drew", () => {
+    const members = ["a", "b", "c", "d"].map((id) => ({ origin: id, weight: 1 }));
+    const balancer = new Balancer(members);
+    const random = seeded(11);
+    const got = new Set<string>();
+    for (let n = 0; n < 400; n += 1) {
+      const busy: Record<string, number> = { a: 9, b: 1, c: 2, d: 3 };
+      got.add(
+        balancer.pick({
+          policy: "p2c",
+          preferred: [],
+          tried: [],
+          random,
+          standing: (id) => ({ busy: busy[id]!, probeDown: false, ejected: false }),
+        })!,
+      );
+    }
+    // The busiest loses to anyone it is compared with; the others win some pair.
+    expect([...got].sort()).toEqual(["b", "c", "d"]);
+  });
+
+  test("a hashed key stays on its origin, and moves on when that is out", () => {
+    const made = traffic({
+      origins: [origin("a"), origin("b"), origin("c")],
+      pools: [pool({ a: 1, b: 1, c: 1 }, { policy: "hash", key: "{cookie.sid}" })],
+    });
+    const sticky = course({ end: { preferred: ["b", "c", "a"] } });
+    run(made, sticky, 20, 2);
+    expect([asked(made, "a"), asked(made, "b"), asked(made, "c")]).toEqual([0, 40, 0]);
+    made.put("b", "down");
+    run(made, sticky, 20, 2);
+    expect(asked(made, "a")).toBe(0);
+    expect(asked(made, "c")).toBe(40);
+  });
+
+  test("a request without a key goes in turn", () => {
+    const made = traffic({
+      origins: [origin("a"), origin("b")],
+      pools: [pool({ a: 1, b: 1 }, { policy: "hash", key: "{cookie.sid}" })],
+    });
+    run(made, course(), 20, 2);
+    expect(asked(made, "a")).toBe(asked(made, "b"));
+  });
+});
+
+describe("the token bucket", () => {
+  test("lets the burst through at once, then the rate", () => {
+    const buckets = new Buckets("20/s", 40);
+    const took = (at: number, count: number) =>
+      Array.from({ length: count }, () => buckets.take("k", at)).filter((wait) => wait === 0);
+    expect(took(0, 60)).toHaveLength(40);
+    expect(took(1, 60)).toHaveLength(20);
+    expect(took(100, 60)).toHaveLength(40);
+  });
+
+  test("says how long to wait, a second at least", () => {
+    const slow = new Buckets("5/m", 1);
+    expect(slow.take("k", 0)).toBe(0);
+    expect(slow.take("k", 0)).toBe(12);
+    expect(slow.take("k", 11.5)).toBe(1);
+    expect(slow.take("k", 12)).toBe(0);
+  });
+
+  test("counts each key alone", () => {
+    const buckets = new Buckets("1/s", 1);
+    expect(buckets.take("a", 0)).toBe(0);
+    expect(buckets.take("b", 0)).toBe(0);
+    expect(buckets.take("a", 0)).toBe(1);
+  });
+
+  const limited = course({
+    passes: [{ step: "limit", bucket: { limit: "limit", key: "203.0.113.7" } }],
+    refused: { limit: { status: 429, passes: ["page"] } },
+    end: { kind: "answer", answer: { status: 200, passes: [] }, unanswered: false },
+  });
+
+  test("a step passes its rate and refuses the rest", () => {
+    const made = traffic({ limits: [limit("10/s", 10)] });
+    run(made, limited, 30, 10);
+    expect(made.statuses.get(200)).toBeWithin(108, 112);
+    expect(made.statuses.get(429)).toBe(300 - made.statuses.get(200)!);
+    expect(made.steps.get("limit")!.refused.total).toBe(made.statuses.get(429)!);
+  });
+
+  test("a reload keeps the buckets of a step that did not change", () => {
+    const made = traffic({ limits: [limit("1/m", 1)] });
+    run(made, limited, 10, 1);
+    made.load({ pools: [], origins: [], limits: [limit("1/m", 1)] });
+    run(made, limited, 10, 1);
+    expect(made.statuses.get(200)).toBe(1);
+    made.load({ pools: [], origins: [], limits: [limit("2/m", 1)] });
+    run(made, limited, 10, 1);
+    expect(made.statuses.get(200)).toBe(2);
+  });
+
+  test("a request without a key is not counted", () => {
+    const made = traffic({ limits: [limit("1/m", 1)] });
+    run(made, { ...limited, passes: [{ step: "limit" }] }, 10, 1);
+    expect(made.statuses).toEqual(new Map([[200, 10]]));
+  });
+});
+
+describe("retries and health", () => {
+  test("a refused attempt goes to another origin", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
+    made.put("a", "down");
+    run(made, course(), 20, 2);
+    expect(made.statuses).toEqual(new Map([[200, 40]]));
+    expect(asked(made, "b")).toBe(40);
+  });
+
+  test("three failures in a row put an origin out for the cooldown, then twice as long", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
+    made.put("a", "down");
+    run(made, course(), 20, 1);
+    expect(asked(made, "a")).toBe(3);
+    const { health } = made.origin("a")!;
+    expect(made.origin("a")!.out(made.now)).toBe(false);
+    expect(health.ejectedUntil).toBeWithin(10, 11);
+    run(made, course(), 20, 1);
+    expect(asked(made, "a")).toBe(6);
+    expect(health.ejectedUntil - made.now).toBeWithin(8, 20);
+  });
+
+  test("a request that may not be repeated gets the failure", () => {
+    const made = traffic({
+      origins: [origin("a"), origin("b")],
+      pools: [pool({ a: 1, b: 1 }, { passive: null })],
+    });
+    made.put("a", "down");
+    run(made, course({ replayable: false }), 20, 2);
+    expect(made.statuses).toEqual(
+      new Map([
+        [200, 20],
+        [502, 20],
+      ]),
+    );
+  });
+
+  test("retries = 0 makes one attempt", () => {
+    const made = traffic({
+      origins: [origin("a"), origin("b")],
+      pools: [pool({ a: 1, b: 1 }, { retries: 0, passive: null })],
+    });
+    made.put("a", "down");
+    run(made, course(), 20, 2);
+    expect(made.statuses.get(502)).toBe(20);
+  });
+
+  test("ejecting every origin sends requests to them all the same", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
+    made.put("a", "down");
+    made.put("b", "down");
+    run(made, course(), 20, 3);
+    expect(made.statuses).toEqual(new Map([[502, 60]]));
+    made.put("b", "up");
+    run(made, course(), 20, 1);
+    expect(made.statuses.get(200)).toBe(20);
+  });
+
+  test("no origin that passes its probe is a 503, until two good probes", () => {
+    const made = traffic({ origins: [origin("a", PROBE)], pools: [pool({ a: 1 })] });
+    made.put("a", "down");
+    made.advance(16);
+    expect(made.origin("a")!.health.probeDown).toBe(true);
+    run(made, course(), 10, 1);
+    expect(made.statuses).toEqual(new Map([[503, 10]]));
+    made.put("a", "up");
+    made.advance(made.now + 11);
+    expect(made.origin("a")!.health.probeDown).toBe(false);
+    run(made, course(), 10, 1);
+    expect(made.statuses.get(200)).toBe(10);
+  });
+
+  test("requests an origin works on fail when it goes down, and are made again", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
+    made.send(course());
+    made.advance(0.2);
+    expect(made.origin("a")!.busy).toBe(1);
+    made.put("a", "down");
+    made.advance(5);
+    expect(asked(made, "b")).toBe(1);
+    expect(made.statuses).toEqual(new Map([[200, 1]]));
+  });
+
+  test("an origin keeps its health over a reload, and requests under way finish", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
+    made.put("a", "down");
+    made.send(course());
+    made.advance(0.12);
+    made.load({ origins: [{ ...origin("a"), id: "z" }], pools: [], limits: [] });
+    expect(made.origin("z")!.condition).toBe("down");
+    made.advance(5);
+    expect(made.statuses).toEqual(new Map([[200, 1]]));
+    expect(made.flights.size).toBe(0);
+  });
+
+  test("nothing stays in flight", () => {
+    const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
+    run(made, course(), 100, 3);
+    expect(made.flights.size).toBe(0);
+    expect([made.origin("a")!.busy, made.origin("b")!.busy]).toEqual([0, 0]);
+  });
+});

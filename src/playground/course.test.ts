@@ -1,0 +1,137 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+
+import * as engine from "../../engine/pkg/engine";
+import { Courses, type Config } from "./course";
+import type { Step, TraceRequest } from "./engine-types";
+
+beforeAll(async () => {
+  const module = Bun.file(new URL("../../engine/pkg/engine_bg.wasm", import.meta.url));
+  await engine.default({ module_or_path: await module.arrayBuffer() });
+});
+
+const CLIENT = "203.0.113.7";
+
+function courses(text: string, over: Partial<Config> = {}): Courses {
+  const config: Config = { text, format: "toml", includes: {}, ...over };
+  const report = engine.inspect(config.text, config.format, config.includes);
+  if (!report.ok) throw new Error(report.diagnostics[0]!.text);
+  const steps = new Map<string, Step>();
+  const add = (step: Step): void => {
+    steps.set(step.id, step);
+    step.steps.forEach(add);
+  };
+  for (const site of report.map.sites) {
+    [...site.steps, ...site.errors.flatMap((error) => error.steps)].forEach(add);
+  }
+  return new Courses(engine, config, steps, report.map.limits);
+}
+
+const course = (text: string, request: Partial<TraceRequest>, over?: Partial<Config>) =>
+  courses(text, over).of({ url: "http://a.example/", client: CLIENT, ...request });
+
+const SITE = `version = 1
+[[sites]]
+name = "a"
+hosts = ["a.example"]
+`;
+
+describe("a course", () => {
+  test("has the steps that run, the bucket, and the pool", () => {
+    const got = course(
+      `${SITE}routes = [
+  { when.path = "/x", respond.body = "x" },
+  { limit = { rate = "5/s" } },
+  { proxy.to = ["http://10.0.0.1:1", "http://10.0.0.2:1"] },
+]`,
+      {},
+    )!;
+    expect(got.passes).toEqual([
+      { step: "/sites/0/routes/1", bucket: { limit: "limit/0", key: CLIENT } },
+    ]);
+    expect(got.end).toMatchObject({
+      kind: "proxy",
+      step: "/sites/0/routes/2",
+      pool: "pool/0",
+      unreachable: { status: 502, passes: [] },
+      nobody: { status: 503, passes: [] },
+    });
+  });
+
+  test("knows what an error route makes of a refusal", () => {
+    const text = `${SITE}routes = [
+  { limit = { rate = "5/s" } },
+  { proxy = "http://10.0.0.1:1" },
+]
+errors = [
+  { status = [429], routes = [{ headers.X-A = "b" }, { respond = { status = 503, body = "slow down" } }] },
+  { status = [502], routes = [{ respond.body = "gone" }] },
+]`;
+    const got = course(text, {})!;
+    expect(got.refused["/sites/0/routes/0"]).toEqual({
+      status: 503,
+      passes: ["/sites/0/errors/0/routes/0", "/sites/0/errors/0/routes/1"],
+    });
+    expect(got.end).toMatchObject({
+      origin: "origin/0",
+      unreachable: { status: 502, passes: ["/sites/0/errors/1/routes/0"] },
+      nobody: { status: 503, passes: [] },
+    });
+  });
+
+  test("reads a limit inside an included file", () => {
+    const text = `${SITE}routes = [{ include = "/etc/part.toml" }]`;
+    const part = `fragment = 1
+routes = [{ limit = { rate = "1/s", key = "all" } }, { respond.body = "x" }]
+errors = [{ routes = [{ respond.body = "no" }] }]`;
+    const got = course(text, {}, { includes: { "/etc/part.toml": part } })!;
+    const [limited] = got.passes.filter((pass) => pass.bucket);
+    expect(limited!.bucket).toEqual({ limit: "limit/0", key: "" });
+    const answer = got.refused[limited!.step]!;
+    expect(answer.status).toBe(429);
+    expect(answer.passes).toHaveLength(1);
+  });
+
+  test("a request without a key takes from no bucket", () => {
+    const text = `${SITE}routes = [
+  { limit = { rate = "5/s", key = "{header.X-Key}" } },
+  { respond.body = "x" },
+]`;
+    expect(course(text, {})!.passes[0]).toEqual({ step: "/sites/0/routes/0" });
+    expect(course(text, { headers: [["X-Key", "k"]] })!.passes[0]!.bucket!.key).toBe("k");
+  });
+
+  test("a hashed key prefers one origin, and others when that is gone", () => {
+    const text = `${SITE}routes = [{ proxy = {
+  to = ["http://10.0.0.1:1", "http://10.0.0.2:1", "http://10.0.0.3:1"],
+  balance.hash = "{cookie.sid}",
+} }]`;
+    const preferred = (headers: [string, string][]) => {
+      const { end } = course(text, { headers })!;
+      return end.kind === "proxy" ? end.preferred : undefined;
+    };
+    const order = preferred([["Cookie", "sid=a"]])!;
+    expect(order.length).toBeGreaterThan(0);
+    expect(new Set(order).size).toBe(order.length);
+    expect(preferred([])).toEqual([]);
+  });
+
+  test("falls through when no step answers", () => {
+    const text = `${SITE}routes = [{ when.path = "/x", respond.body = "x" }]`;
+    expect(course(text, {})!.end).toEqual({
+      kind: "answer",
+      answer: { status: 404, passes: [] },
+      unanswered: true,
+    });
+  });
+
+  test("a POST is not repeated", () => {
+    const text = `${SITE}routes = [{ proxy = "http://10.0.0.1:1" }]`;
+    expect(course(text, { method: "POST" })!.replayable).toBe(false);
+    expect(course(text, {})!.replayable).toBe(true);
+  });
+
+  test("a host no site serves has none", () => {
+    const text = `${SITE}routes = [{ respond.body = "x" }]`;
+    expect(course(text, { url: "http://b.example/" })).toBeUndefined();
+  });
+});
