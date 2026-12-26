@@ -1,24 +1,26 @@
+import type { PartName } from "../machine/part";
+
 /** The part of the machine that stands beside each page of the docs. */
-export const PARTS: Record<string, string> = {
+export const PARTS: Record<string, PartName> = {
   index: "machine",
   install: "motor",
   "first-site": "rotor",
   routes: "axle",
   proxy: "proxy",
-  https: "bell",
+  https: "seal",
   "static-files": "files",
-  "load-balancing": "stator",
+  "load-balancing": "manifold",
   "rate-limits": "limit",
-  errors: "housing",
-  "behind-a-cdn": "volute",
-  kubernetes: "rank",
-  service: "motor",
+  errors: "relief",
+  "behind-a-cdn": "bell",
+  kubernetes: "wheel",
+  service: "housing",
   upgrades: "shaft",
-  observe: "washer",
-  nixos: "housing",
-  "from-nginx": "rotor",
-  "from-caddy": "bell",
+  observe: "gauge",
+  nixos: "stator",
+  "from-nginx": "coupling",
+  "from-caddy": "coupling",
   config: "axle",
-  "how-it-works": "machine",
+  "how-it-works": "exploded",
   benchmarks: "rank",
 };

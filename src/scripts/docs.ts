@@ -1,4 +1,5 @@
 import { copy, say } from "./copy";
+import "./part";
 
 /* The list of the sections marks the one that is being read. */
 
