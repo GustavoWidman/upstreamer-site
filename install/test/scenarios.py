@@ -183,6 +183,26 @@ def other_machines_are_told(box):
 
 
 @home
+def places_that_need_root(box):
+    box.install("--to", "/usr/nowhere").fails("writing to /usr/nowhere needs root")
+    box.install("--to", "/usr/nowhere", "--dry-run").ok("install -m 755 upstreamer /usr/nowhere/.upstreamer.new")
+    nothing_left(box)
+
+
+@home
+def the_line_for_each_shell(box):
+    for shell, line in (
+        ("/bin/bash", "echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bash"),
+        ("/usr/bin/zsh", ">> ~/.zshrc"),
+        ("/usr/bin/fish", "fish_add_path ~/.local/bin"),
+        ("/usr/bin/nu", "save --append $nu.config-path"),
+        ("/bin/ash", ">> ~/.profile"),
+    ):
+        box.install("--version", "0.13.1", env={"SHELL": shell}).ok("~/.local/bin is not in your PATH", line)
+    box.install(path=f"{box.path}:{box.bin}").ok("upstreamer example").never("not in your PATH")
+
+
+@home
 def says_what_is_missing(box):
     tools = f"{box.home}/tools"
     box.sh('mkdir "$1"; for t in $2 sh cat id uname dirname mktemp rm sed stty readlink tail grep sysctl sw_vers sleep; do '

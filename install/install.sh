@@ -1026,7 +1026,7 @@ path_advice() {
   line="export PATH=\"$directory:\$PATH\""
   case ${SHELL:-sh} in
     */fish) fix="fish_add_path $(short "$PLACE")" ;;
-    */nu) fix="'\$env.PATH = (\$env.PATH | prepend (\"$(short "$PLACE")\" | path expand))' | save --append \$nu.config-path" ;;
+    */nu) fix="\"\\n\$env.PATH = (\$env.PATH | prepend ('$(short "$PLACE")' | path expand))\\n\" | save --append \$nu.config-path" ;;
     */zsh) fix="echo '$line' >> ~/.zshrc" ;;
     */bash)
       if [ "$(uname -s)" = Darwin ]; then fix="echo '$line' >> ~/.bash_profile"
