@@ -1,0 +1,20 @@
+<dialog id="search" class="search" aria-label="search the docs">
+  <form method="dialog">
+    <input
+      type="search"
+      name="q"
+      placeholder="a key, a word"
+      aria-label="search the docs"
+      aria-controls="found"
+      autocomplete="off"
+      autocapitalize="off"
+      autocorrect="off"
+      spellcheck="false"
+      enterkeyhint="go"
+    />
+    <button type="submit" value="close">
+      close
+    </button>
+  </form>
+  <ol id="found" role="list"></ol>
+</dialog>
