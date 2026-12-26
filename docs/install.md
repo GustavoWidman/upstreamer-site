@@ -9,6 +9,8 @@ curl -fsSL https://upstreamer.r3dlust.com | sh
 
 On a machine without upstreamer, this installs the newest release. On a machine that has it, it opens a menu: update, move to another version, or uninstall.
 
+Without a terminal, as in CI or a cron job, there is no menu and no question: it installs the newest release, or updates the one that is there.
+
 You need Linux on x86_64 or aarch64, or a Mac with Apple silicon and macOS 14 or later. The Linux program is linked statically, so any distribution works.
 
 ## Read the script first
@@ -17,15 +19,15 @@ You need Linux on x86_64 or aarch64, or a Mac with Apple silicon and macOS 14 or
 curl -fsSL https://upstreamer.r3dlust.com/install.sh | less
 ```
 
-It downloads the program from [the releases on GitHub](https://github.com/GustavoWidman/upstreamer/releases) and checks it against the `SHA256SUMS` published with it before it installs anything.
+It downloads the program from [the releases on GitHub](https://github.com/GustavoWidman/upstreamer/releases) and checks it against the `SHA256SUMS` published with it before it installs anything. That proves the program arrived whole and is the file that release lists, not who made the release: the list comes from the same place as the program.
 
 ## Without questions
 
-Options go after `sh -s --`:
+Options go after `sh -s --`. With `--yes` it asks nothing, in a terminal too:
 
 ```sh
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.13.1 --yes
-curl -fsSL https://upstreamer.r3dlust.com | sh -s -- uninstall
+curl -fsSL https://upstreamer.r3dlust.com | sh -s -- uninstall --yes
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --help
 ```
 
