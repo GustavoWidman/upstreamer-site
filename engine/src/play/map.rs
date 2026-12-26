@@ -109,6 +109,7 @@ pub(crate) fn map(
             "maxHeadBytes": server.max_head_bytes,
             "maxHeaderFields": server.max_header_fields,
             "maxStreams": server.max_streams,
+            "maxBody": server.max_body,
             "headerTimeoutMs": ms(server.header_timeout),
             "keepAliveMs": ms(server.keep_alive),
             "shutdownMs": ms(server.shutdown),
@@ -366,6 +367,14 @@ impl Mapper<'_> {
                 json!({ "path": path }),
             ),
             Action::Limit(limit) => return self.limit(limit, compiled, place),
+            Action::MaxBody(max) => {
+                let bytes = max.0.map(|size| size.0);
+                let label = bytes.map_or_else(|| "no limit".to_owned(), size);
+                return json!({
+                    "kind": "maxBody", "terminal": false, "label": label, "config": bytes,
+                    "bytes": bytes,
+                });
+            }
             Action::Proxy(proxy) => return self.proxy(proxy, compiled, place),
             Action::Files(files) => {
                 let precompressed: Vec<&str> =
@@ -756,6 +765,25 @@ fn encoding(name: config::EncodingName) -> &'static str {
         config::EncodingName::Br => "br",
         config::EncodingName::Zstd => "zstd",
         config::EncodingName::Gzip => "gzip",
+    }
+}
+
+/// A number of bytes in the largest unit that leaves no remainder.
+pub(super) fn size(bytes: u64) -> String {
+    const UNITS: [(u64, &str); 6] = [
+        (1 << 30, "GiB"),
+        (1_000_000_000, "GB"),
+        (1 << 20, "MiB"),
+        (1_000_000, "MB"),
+        (1 << 10, "KiB"),
+        (1_000, "KB"),
+    ];
+    match UNITS
+        .iter()
+        .find(|(unit, _)| bytes >= *unit && bytes.is_multiple_of(*unit))
+    {
+        Some((unit, name)) => format!("{} {name}", bytes / unit),
+        None => count(usize::try_from(bytes).unwrap_or(usize::MAX), "byte"),
     }
 }
 

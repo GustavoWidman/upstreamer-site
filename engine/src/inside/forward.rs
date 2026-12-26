@@ -2,7 +2,7 @@
 //! refuse the connection when the visitor says they are down.
 
 use super::*;
-use crate::body::Body;
+use crate::body::{Allowance, Body};
 use crate::msg::ResponseHead;
 use crate::plan::{BalancePlan, ProxyPlan};
 use crate::play::tape;
@@ -17,6 +17,9 @@ pub(crate) async fn forward(
     interim: &mut Interim<'_>,
     resp: &mut Response,
 ) -> Result<(), ProxyError> {
+    if !Allowance::admits(ex.pending.max_body, &body) {
+        return Err(ProxyError::BodyTooLarge);
+    }
     let upgrade = wants_upgrade(ex);
     let received = ex.req.fields.checkpoint();
     ex.req

@@ -118,10 +118,15 @@ fn send(request: &Request, url: &str, headers: &[(&str, String)]) -> Option<Answ
     if !headers.iter().any(|(name, _)| *name == "Host") {
         text.push_str(&format!("Host: {authority}\r\n"));
     }
-    for (name, value) in headers {
+    for (name, value) in &headers {
         text.push_str(&format!("{name}: {value}\r\n"));
     }
     text.push_str("\r\n");
+    // As many bytes of body as the request says it has.
+    let length = headers.iter().find(|(name, _)| *name == "Content-Length");
+    if let Some(length) = length.and_then(|(_, length)| length.parse().ok()) {
+        text.push_str(&"b".repeat(length));
+    }
     plain(port.parse().unwrap(), &text)
 }
 

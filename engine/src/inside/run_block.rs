@@ -187,6 +187,7 @@ impl Before {
                 let key = key_text(&limit.key, ex);
                 json!({ "kind": "limit", "shared": key.is_none(), "key": key })
             }
+            Action::MaxBody(max) => json!({ "kind": "maxBody", "bytes": max }),
             Action::Answer(..) => match flow {
                 Flow::Answer(outcome) => answered(outcome, ex),
                 Flow::Next => Value::Null,

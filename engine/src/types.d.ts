@@ -57,6 +57,8 @@ export interface ConfigMap {
     maxHeadBytes: number;
     maxHeaderFields: number;
     maxStreams: number;
+    /** Null when bodies have no limit. */
+    maxBody: number | null;
     headerTimeoutMs: number;
     keepAliveMs: number;
     shutdownMs: number;
@@ -166,6 +168,7 @@ export type ActionKind =
   | "requestHeaders"
   | "encode"
   | "limit"
+  | "maxBody"
   | "routes"
   | "firstOf"
   | "include"
@@ -190,6 +193,8 @@ export interface StepAction {
   origin?: string | null;
   /** Of `limit`. */
   limit?: string | null;
+  /** Of `maxBody`. Null when it lifts the limit. */
+  bytes?: number | null;
 }
 
 export interface Pool {
@@ -347,6 +352,8 @@ export type Did = { refused?: number } & (
   | { kind: "responseHeaders" | "requestHeaders"; edits: HeaderEdit[] }
   | { kind: "encode"; encodings: string[] }
   | { kind: "limit"; shared: boolean; key: string | null }
+  /** Null when the step lifts the limit. */
+  | { kind: "maxBody"; bytes: number | null }
   | { kind: "answer"; with: "proxy" | "files" | "error" | "metrics" | "acmeChallenge" | "respond" | "redirect"; root?: string; status?: number; body?: string; location?: string }
 );
 

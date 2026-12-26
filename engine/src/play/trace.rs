@@ -1,7 +1,7 @@
 //! One request through the pipeline: which listener and site take it, what each step does, and
 //! what comes out.
 
-use super::map::{discovery, kind_name, listener_id, origin_id, policy, pool_id, url};
+use super::map::{discovery, kind_name, listener_id, origin_id, policy, pool_id, size, url};
 use super::named::site_id;
 use super::tape::{self, Forward, Phase, lossy, pairs};
 use crate::discover::{Found, SourceKey, SourceState};
@@ -532,8 +532,17 @@ impl View<'_> {
 
     fn proxied(&self, forward: Option<&Forward>, outcome: &mut Value) {
         let Some(forward) = forward else {
-            // TRACE or OPTIONS with `Max-Forwards: 0`.
-            outcome["reason"] = "Max-Forwards is 0, so upstreamer answers for itself".into();
+            outcome["reason"] = match self.ex.pending.max_body {
+                Some(max) if outcome["failed"] == Status::CONTENT_TOO_LARGE.code() => {
+                    format!(
+                        "the body is over the limit of {}, so no origin gets it",
+                        size(max)
+                    )
+                }
+                // TRACE or OPTIONS with `Max-Forwards: 0`.
+                _ => "Max-Forwards is 0, so upstreamer answers for itself".to_owned(),
+            }
+            .into();
             outcome["upstream"] = Value::Null;
             return;
         };

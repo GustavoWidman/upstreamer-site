@@ -220,6 +220,69 @@ pub fn scenes() -> Vec<Scene> {
             ],
         },
         Scene {
+            name: "limits on request bodies",
+            config: json!({
+                "limits": { "maxBody": 16 },
+                "sites": [
+                    {
+                        "name": "app", "hosts": ["app.example"],
+                        "routes": [
+                            { "name": "more", "when": { "path": "/upload/*" }, "maxBody": "1KiB" },
+                            { "name": "any", "when": { "path": "/registry/*" }, "maxBody": false },
+                            { "name": "none", "when": { "path": "/empty" }, "maxBody": 0 },
+                            { "name": "unread", "when": { "path": "/thanks" }, "respond": { "body": "thanks" } },
+                            { "name": "main", "proxy": "http://127.0.0.1:@one@" },
+                        ],
+                        "errors": [{ "status": [413], "routes": [{ "name": "sorry", "respond": { "body": "too much: {err.status_code}\n" } }] }],
+                    },
+                    { "name": "bare", "hosts": ["bare.example"], "routes": [{ "name": "all", "proxy": "http://127.0.0.1:@one@" }] },
+                ],
+            }),
+            files: &[],
+            requests: vec![
+                with("http://app.example:@http@/", &[("Content-Length", "16")]).method("POST"),
+                with("http://app.example:@http@/", &[("Content-Length", "17")]).method("POST"),
+                with(
+                    "http://app.example:@http@/upload/x",
+                    &[("Content-Length", "1024")],
+                )
+                .method("POST"),
+                with(
+                    "http://app.example:@http@/upload/x",
+                    &[("Content-Length", "1025")],
+                )
+                .method("POST"),
+                with(
+                    "http://app.example:@http@/registry/x",
+                    &[("Content-Length", "5000")],
+                )
+                .method("POST"),
+                with(
+                    "http://app.example:@http@/empty",
+                    &[("Content-Length", "0")],
+                )
+                .method("POST"),
+                with(
+                    "http://app.example:@http@/empty",
+                    &[("Content-Length", "1")],
+                )
+                .method("POST"),
+                get("http://app.example:@http@/empty"),
+                with(
+                    "http://app.example:@http@/thanks",
+                    &[("Content-Length", "17")],
+                )
+                .method("POST"),
+                with("http://bare.example:@http@/", &[("Content-Length", "16")]).method("POST"),
+                with("http://bare.example:@http@/", &[("Content-Length", "17")]).method("POST"),
+                with(
+                    "http://bare.example:@http@/",
+                    &[("Content-Length", "17"), ("Max-Forwards", "0")],
+                )
+                .method("OPTIONS"),
+            ],
+        },
+        Scene {
             name: "a trusted proxy in front",
             config: json!({
                 "trustedProxies": { "from": ["127.0.0.0/8", "10.0.0.0/8"], "header": "X-Forwarded-For" },

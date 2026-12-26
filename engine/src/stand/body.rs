@@ -35,12 +35,31 @@ pub(crate) enum RequestBody<'a> {
     },
 }
 
+/// What a request body may carry under a `maxBody` limit. Without the bytes of a body, only a
+/// length the client declared can be over it.
+pub(crate) struct Allowance;
+
+impl Allowance {
+    pub fn admits(limit: Option<u64>, body: &RequestBody<'_>) -> bool {
+        limit.is_none_or(|limit| body.len().is_none_or(|len| len <= limit))
+    }
+}
+
 impl RequestBody<'_> {
     pub fn sent(framing: OutFraming, replayable: bool) -> RequestBody<'static> {
         RequestBody::Sent {
             framing,
             replayable,
             lent: PhantomData,
+        }
+    }
+
+    /// The body's length, when the request declared one.
+    pub fn len(&self) -> Option<u64> {
+        match self.framing() {
+            OutFraming::None => Some(0),
+            OutFraming::Length(len) => Some(len),
+            OutFraming::Chunked | OutFraming::ChunkedPassthrough => None,
         }
     }
 

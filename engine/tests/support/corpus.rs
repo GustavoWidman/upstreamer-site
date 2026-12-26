@@ -179,6 +179,7 @@ fn documents() -> Vec<(&'static str, Value)> {
     let answer = json!({ "error": 404 });
     let when = |when: Value| site(json!([{ "when": when, "error": 404 }, { "error": 404 }]));
     let limit = |limit: Value| site(json!([{ "limit": limit }, { "error": 404 }]));
+    let max_body = |max: Value| site(json!([{ "maxBody": max }, { "proxy": "http://a:1" }]));
     let top = |key: &str, value: Value| {
         let mut config = site(json!([{ "error": 404 }]));
         config[key] = value;
@@ -606,6 +607,42 @@ fn documents() -> Vec<(&'static str, Value)> {
                     "errors": [{ "routes": [{ "limit": { "rate": "1/s" } }] }],
                 }],
             }),
+        ),
+        // Request body limits.
+        ("a body limit of true", max_body(json!(true))),
+        ("a body limit below nothing", max_body(json!(-1))),
+        ("a body limit without its unit", max_body(json!("10M"))),
+        ("a body limit in the wrong case", max_body(json!("10mb"))),
+        ("a body limit of a fraction", max_body(json!("1.5GiB"))),
+        (
+            "a body limit past counting",
+            max_body(json!("99999999999GiB")),
+        ),
+        (
+            "a body limit with a field",
+            max_body(json!({ "size": "1MiB" })),
+        ),
+        (
+            "no body limit for every site",
+            top("limits", json!({ "maxBody": false })),
+        ),
+        (
+            "a body limit for every site without its unit",
+            top("limits", json!({ "maxBody": "1M" })),
+        ),
+        (
+            "a body limit in an error route",
+            json!({
+                "version": 1,
+                "sites": [{
+                    "name": "a", "hosts": ["a"],
+                    "errors": [{ "routes": [{ "maxBody": "1MiB" }] }],
+                }],
+            }),
+        ),
+        (
+            "a body limit nothing reads",
+            site(json!([{ "respond": { "body": "ok" } }, { "maxBody": "1MiB" }])),
         ),
         // Metrics.
         ("metrics anyone can read", site(json!([{ "metrics": {} }]))),
