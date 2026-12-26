@@ -1,5 +1,6 @@
 //! Configs that use the whole router, with requests for each.
 
+use super::corpus::{ARGON2, BCRYPT};
 use serde_json::{Value, json};
 
 /// A config and the requests to send it. In a text of either, `@dir@` is the test's directory,
@@ -25,6 +26,8 @@ pub struct Request {
     pub headers: &'static [(&'static str, &'static str)],
     /// The statuses that auth servers answer, by the names of their ports. 200 without one.
     pub auth: &'static [(&'static str, u16)],
+    /// The user whose password the client knows, or gets wrong. It has none to give without one.
+    pub login: Option<(&'static str, bool)>,
 }
 
 fn get(url: &'static str) -> Request {
@@ -38,6 +41,7 @@ fn with(url: &'static str, headers: &'static [(&'static str, &'static str)]) -> 
         protocol: "h1",
         headers,
         auth: &[],
+        login: None,
     }
 }
 
@@ -50,10 +54,27 @@ impl Request {
         Request { auth, ..self }
     }
 
+    fn login(self, user: &'static str) -> Request {
+        Request {
+            login: Some((user, true)),
+            ..self
+        }
+    }
+
+    fn mistyped(self, user: &'static str) -> Request {
+        Request {
+            login: Some((user, false)),
+            ..self
+        }
+    }
+
     fn over(self, protocol: &'static str) -> Request {
         Request { protocol, ..self }
     }
 }
+
+/// The password that the engine sends for every user, by `htpasswd`.
+const MADE_UP: &str = "$2y$04$YzQi67lhDM/YuLRu0LiL3.7pSxvXmB6Qmju84tWEOscLJ1cqHFWli";
 
 pub const PORTS: [&str; 10] = [
     "http", "https", "own", "dead", "one", "two", "three", "quiet", "auth", "keys",
@@ -754,6 +775,139 @@ fn scenes_in_memory() -> Vec<Scene> {
                 get("https://safe.example:@https@/no")
                     .over("h2")
                     .told(&[("auth", 401)]),
+            ],
+        },
+        Scene {
+            name: "logins",
+            config: json!({ "sites": [
+                {
+                    "name": "app", "hosts": ["app.example"],
+                    "routes": [
+                        { "name": "health", "when": { "path": "/healthz" }, "respond": { "body": "fine" } },
+                        { "name": "known", "when": { "header": { "Authorization": "*" } }, "headers": { "X-Known": "yes" } },
+                        { "name": "login", "basicAuth": {
+                            "users": { "alice": BCRYPT, "bob": MADE_UP, "carol": ARGON2, "ann b": MADE_UP },
+                            "realm": "the \"app\"", "userHeader": "Remote-User",
+                        } },
+                        { "name": "app", "proxy": "http://127.0.0.1:@one@" },
+                    ],
+                    "errors": [
+                        { "status": [401], "routes": [
+                            { "headers": { "X-Was": "{header.Remote-User}{header.Authorization}" } },
+                            { "name": "page", "when": { "path": "/page" }, "proxy": "http://127.0.0.1:@two@" },
+                            { "name": "refused", "when": { "path": "/a*" }, "respond": { "status": 401, "body": "log in" } },
+                        ] },
+                    ],
+                },
+                {
+                    "name": "open", "hosts": ["open.example"],
+                    "routes": [
+                        { "name": "first", "when": { "path": "/a*" }, "basicAuth": { "users": { "bob": MADE_UP }, "userHeader": "X-First", "forwardAuthorization": true } },
+                        { "name": "second", "when": { "path": "/ab*" }, "basicAuth": { "users": { "ann": MADE_UP, "bob": MADE_UP } } },
+                        { "name": "third", "when": { "path": "/abc" }, "basicAuth": { "users": { "ann": MADE_UP } } },
+                        { "name": "check", "when": { "path": "/asked" }, "forwardAuth": { "to": "http://127.0.0.1:@auth@/verify", "copyHeaders": ["X-Second"] } },
+                        { "name": "kept", "when": { "path": "/a/kept/*" }, "proxy": { "to": "http://127.0.0.1:@quiet@", "cache": { "ttl": "1m", "statusHeader": true } } },
+                        { "name": "open", "proxy": "http://127.0.0.1:@one@" },
+                    ],
+                },
+                {
+                    "name": "filed", "hosts": ["filed.example"],
+                    "routes": [
+                        { "name": "login", "basicAuth": { "usersFile": "@dir@/users", "userHeader": "Remote-User" } },
+                        { "name": "kept", "when": { "path": "/kept/*" }, "proxy": { "to": "http://127.0.0.1:@quiet@", "cache": { "ttl": "1m", "statusHeader": true } } },
+                        { "name": "filed", "proxy": "http://127.0.0.1:@one@" },
+                    ],
+                },
+                {
+                    "name": "safe", "hosts": ["safe.example"], "tls": { "acme": { "email": "a@safe.example", "directory": "https://127.0.0.1:@dead@/directory" } },
+                    "routes": [
+                        { "name": "login", "basicAuth": { "users": { "bob": MADE_UP }, "userHeader": "Remote-User" } },
+                        { "name": "safe", "proxy": "http://127.0.0.1:@one@" },
+                    ],
+                },
+            ] }),
+            files: &[(
+                "users",
+                "# made-up\nada:$2y$04$YzQi67lhDM/YuLRu0LiL3.7pSxvXmB6Qmju84tWEOscLJ1cqHFWli\n",
+            )],
+            requests: vec![
+                get("http://app.example:@http@/healthz").login("bob"),
+                get("http://app.example:@http@/"),
+                get("http://app.example:@http@/").login("bob"),
+                get("http://app.example:@http@/").login("ann b"),
+                get("http://app.example:@http@/").mistyped("bob"),
+                get("http://app.example:@http@/").login("nobody"),
+                get("http://app.example:@http@/a").mistyped("alice"),
+                get("http://app.example:@http@/a").method("HEAD"),
+                get("http://app.example:@http@/page").mistyped("bob"),
+                with(
+                    "http://app.example:@http@/page",
+                    &[("Remote-User", "root"), ("Remote_User", "root")],
+                ),
+                with(
+                    "http://app.example:@http@/",
+                    &[("Remote-User", "root"), ("Remote.User", "root")],
+                )
+                .login("bob"),
+                // Logins of the visitor's own: alice:wonderland and carol:password.
+                with(
+                    "http://app.example:@http@/",
+                    &[("Authorization", "Basic YWxpY2U6d29uZGVybGFuZA==")],
+                ),
+                with(
+                    "http://app.example:@http@/",
+                    &[("authorization", "bAsIc  Y2Fyb2w6cGFzc3dvcmQ=")],
+                ),
+                with(
+                    "http://app.example:@http@/",
+                    &[("Authorization", "Basic YWxpY2U6d29uZGVybGFuZA")],
+                ),
+                with(
+                    "http://app.example:@http@/",
+                    &[("Authorization", "Bearer YWxpY2U6d29uZGVybGFuZA==")],
+                ),
+                with(
+                    "http://app.example:@http@/",
+                    &[
+                        ("Authorization", "Basic YWxpY2U6d29uZGVybGFuZA=="),
+                        ("Authorization", "Basic YWxpY2U6d29uZGVybGFuZA=="),
+                    ],
+                ),
+                with(
+                    "http://app.example:@http@/",
+                    &[("Authorization", "Basic YWxpY2U6")],
+                )
+                .mistyped("alice"),
+                with("http://app.example:@http@/", &[("Content-Length", "3")])
+                    .method("POST")
+                    .login("bob"),
+                get("http://open.example:@http@/"),
+                get("http://open.example:@http@/a").login("bob"),
+                get("http://open.example:@http@/a").login("ann"),
+                get("http://open.example:@http@/ab").login("bob"),
+                get("http://open.example:@http@/abc").login("bob"),
+                get("http://open.example:@http@/asked").login("bob"),
+                get("http://open.example:@http@/asked")
+                    .login("bob")
+                    .told(&[("auth", 403)]),
+                get("http://open.example:@http@/a%2Fb").login("bob"),
+                get("http://open.example:@http@/x%2F..%2Fab"),
+                get("http://open.example:@http@/a/kept/1").login("bob"),
+                get("http://filed.example:@http@/").login("ada"),
+                get("http://filed.example:@http@/").mistyped("ada"),
+                get("http://filed.example:@http@/"),
+                get("http://filed.example:@http@/kept/1").login("ada"),
+                get("http://filed.example:@http@/kept/2"),
+                get("https://safe.example:@https@/").login("bob"),
+                get("https://safe.example:@https@/a")
+                    .login("bob")
+                    .over("h2"),
+                get("https://safe.example:@https@/b")
+                    .mistyped("bob")
+                    .over("h2"),
+                get("https://safe.example:@https@/c")
+                    .login("bob")
+                    .over("h3"),
             ],
         },
         Scene {

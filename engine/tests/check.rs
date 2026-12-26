@@ -2,10 +2,11 @@
 
 mod support;
 
+use serde_json::{Value, json};
 use std::collections::BTreeMap;
-use support::corpus::{Case, cases};
+use support::corpus::{ARGON2, BCRYPT, Case, cases};
 use support::{Dir, agrees, all, examples, run};
-use upstreamer_playground::{convert, inspect};
+use upstreamer_playground::{convert, inspect, trace};
 
 #[test]
 fn the_examples_are_checked_as_the_program_checks_them() {
@@ -47,6 +48,37 @@ fn diagnostics_say_where_they_are() {
             }
         }
     }
+}
+
+/// Neither a report nor a trace has a hash in it, but for the text of a config's own conversion.
+#[test]
+fn a_hash_stays_in_the_config() {
+    let shows = |value: &Value| {
+        let text = value.to_string();
+        [&BCRYPT[7..], &ARGON2[30..]]
+            .iter()
+            .any(|hash| text.contains(hash))
+    };
+    let mut asked = 0;
+    for case in cases()
+        .iter()
+        .filter(|case| case.text.contains("basicAuth"))
+    {
+        let files = case.files.iter();
+        let includes = files
+            .map(|(name, text)| (format!("@dir@/{name}"), text.clone()))
+            .collect();
+        let report = inspect(&case.text, case.format, &includes);
+        assert!(!shows(&report), "{}: {report:#}", case.name);
+        for login in ["right", "wrong", "none"] {
+            let request =
+                json!({ "url": "http://a.example/", "client": "192.0.2.1", "login": login });
+            let traced = trace(&case.text, case.format, &request, &includes, 0);
+            assert!(!shows(&traced), "{}: {traced:#}", case.name);
+            asked += u32::from(traced["events"][0]["did"]["login"] == login);
+        }
+    }
+    assert!(asked > 10, "{asked}");
 }
 
 #[test]

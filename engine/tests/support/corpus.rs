@@ -3,6 +3,12 @@
 use super::site;
 use serde_json::{Value, json};
 
+/// `wonderland`, by `htpasswd`.
+pub const BCRYPT: &str = "$2y$04$lHu7JztbA9QsvP9v6rLnquMMxWZSeG3OZpVlMlTmLNw4xq2ltGi0q";
+/// `password`, by the reference implementation of argon2.
+pub const ARGON2: &str =
+    "$argon2id$v=19$m=256,t=2,p=1$c29tZXNhbHQ$nf65EOgLrQMR/uIPnA4rEsF5h7TKyQwu9U1bMCHGi/4";
+
 pub struct Case {
     pub name: String,
     /// `toml` or `json`.
@@ -160,6 +166,23 @@ fn included() -> Vec<Case> {
         )],
         ..case("a mistake in a toml fragment", "json", toml.to_string())
     });
+    let main = site(json!([{ "basicAuth": { "usersFile": "@dir@/users" } }, { "error": 410 }]));
+    let users = |name: &str, users: &str| Case {
+        files: vec![("users", users.replace("HASH", BCRYPT))],
+        ..case(name, "json", serde_json::to_string_pretty(&main).unwrap())
+    };
+    cases.extend([
+        users(
+            "users in a file",
+            "\u{feff}# people\n\nzoe:HASH\r\nan na:HASH  \n",
+        ),
+        users("a file without users", "# nobody\n"),
+        users(
+            "mistakes in a file of users",
+            "a:HASH\nHASH\n:HASH\nb:hunter2\nHASH:c\n b:HASH\na:HASH",
+        ),
+        users("a user twice in a file", "a:HASH\nb:HASH\na:HASH"),
+    ]);
     cases
 }
 
@@ -195,6 +218,15 @@ fn documents() -> Vec<(&'static str, Value)> {
             step[key] = value.clone();
         }
         site(json!([{ "name": "login", "forwardAuth": step }, { "proxy": "http://a:1" }]))
+    };
+    let locked = |step: Value| {
+        site(json!([{ "name": "login", "basicAuth": step }, { "proxy": "http://a:1" }]))
+    };
+    let users = |users: Value| locked(json!({ "users": users }));
+    let locked_with = |key: &str, value: Value| {
+        let mut step = json!({ "users": { "alice": BCRYPT } });
+        step[key] = value;
+        locked(step)
     };
     let store = |settings: Value, cache: Value| {
         let mut config = cached(cache);
@@ -1073,6 +1105,131 @@ fn documents() -> Vec<(&'static str, Value)> {
                 } },
                 { "proxy": "http://a:1" },
             ])),
+        ),
+        // Logins.
+        ("a login step without users", locked(json!({}))),
+        ("a login step with no user", users(json!({}))),
+        (
+            "users in both places",
+            locked_with("usersFile", json!("/etc/users")),
+        ),
+        (
+            "a file of users that is not there",
+            locked(json!({ "usersFile": "/nowhere/users", "userHeader": "Remote-User" })),
+        ),
+        (
+            "a file of users with a relative path",
+            locked(json!({ "usersFile": format!("alice:{BCRYPT}") })),
+        ),
+        (
+            "a file of users that is a map",
+            locked(json!({ "usersFile": { BCRYPT: 1 } })),
+        ),
+        ("users that are a hash", users(json!(BCRYPT))),
+        ("users that are a list", users(json!([BCRYPT]))),
+        ("a login step that is a hash", locked(json!(BCRYPT))),
+        (
+            "a hash in the place of a key",
+            locked(json!({ BCRYPT: "alice" })),
+        ),
+        ("a hash that is a list", users(json!({ "alice": [BCRYPT] }))),
+        (
+            "a password that is not hashed",
+            users(json!({ "alice": "hunter2", "a$b": "hunter2" })),
+        ),
+        (
+            "hashes of other kinds",
+            users(json!({
+                "a": "{SHA}qUqP5cyxm6YcTAhz05Hph5gvu9M=", "b": "$apr1$tJWKqVXk$x",
+                "c": ARGON2.replace("argon2id", "argon2i"), "d": BCRYPT.replace("2y", "2x"),
+            })),
+        ),
+        (
+            "broken bcrypt hashes",
+            users(json!({
+                "short": &BCRYPT[..59], "long": format!("{BCRYPT}."), "low": BCRYPT.replace("$04$", "$03$"),
+                "sign": BCRYPT.replace("$04$", "$+4$"), "bits": format!("{}/", &BCRYPT[..59]),
+                "letter": BCRYPT.replace("$04$", "$04$é"),
+            })),
+        ),
+        (
+            "bcrypt hashes that cost much",
+            users(
+                json!({ "most": BCRYPT.replace("$04$", "$15$"), "more": BCRYPT.replace("$04$", "$16$") }),
+            ),
+        ),
+        (
+            "broken argon2id hashes",
+            users(json!({
+                "version": ARGON2.replace("v=19", "v=16"), "memory": ARGON2.replace("m=256", "m=7"),
+                "lanes": ARGON2.replace("p=1", "p=33"), "none": ARGON2.replace("p=1", "p=0"),
+                "passes": ARGON2.replace("t=2", "t=0"), "order": ARGON2.replace("m=256,t=2", "t=2,m=256"),
+                "salt": ARGON2.replace("c29tZXNhbHQ", "c2FsdA"), "sum": &ARGON2[..60],
+                "more": format!("{ARGON2}$"), "many": ARGON2.replace("p=1", "p=16777216"),
+            })),
+        ),
+        (
+            "argon2id hashes that cost much",
+            users(json!({
+                "most": ARGON2.replace("m=256,t=2", "m=262144,t=10"),
+                "memory": ARGON2.replace("m=256", "m=262145"), "passes": ARGON2.replace("t=2", "t=11"),
+            })),
+        ),
+        (
+            "names nobody can have",
+            users(json!({
+                "": BCRYPT, BCRYPT: BCRYPT, "$a": BCRYPT, "a:b": BCRYPT, "a ": BCRYPT,
+                "a\u{7f}": BCRYPT, "a\u{200b}b": BCRYPT, "a\u{a0}b": BCRYPT,
+            })),
+        ),
+        (
+            "a realm in other letters",
+            locked_with("realm", json!("caf\u{e9}")),
+        ),
+        (
+            "a realm that is a number",
+            locked_with("realm", json!(12345)),
+        ),
+        (
+            "a name in no field",
+            locked_with("userHeader", json!("a b")),
+        ),
+        (
+            "a name in the field of the password",
+            locked_with("userHeader", json!("authorization")),
+        ),
+        (
+            "a name in a field the proxy writes",
+            locked_with("userHeader", json!("X_Real_IP")),
+        ),
+        (
+            "a password that is passed on by a word",
+            locked_with("forwardAuthorization", json!("yes")),
+        ),
+        (
+            "an unknown key of a login step",
+            locked_with("cache", json!("1m")),
+        ),
+        (
+            "a login step in an error route",
+            json!({
+                "version": 1,
+                "sites": [{
+                    "name": "a", "hosts": ["a.example"], "routes": [],
+                    "errors": [{ "routes": [{ "basicAuth": { "users": { "alice": BCRYPT } } }] }],
+                }],
+            }),
+        ),
+        (
+            "a login step that is right",
+            users(json!({ "alice": BCRYPT, "bob": ARGON2, "jos\u{e9} m": BCRYPT, "a$b": BCRYPT })),
+        ),
+        (
+            "a login step with all its settings",
+            locked(json!({
+                "users": { "alice": BCRYPT }, "realm": "the \"admin\" area",
+                "userHeader": "Remote-User", "forwardAuthorization": true,
+            })),
         ),
         // Several at once, and none.
         (

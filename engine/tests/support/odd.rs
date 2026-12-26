@@ -1,6 +1,6 @@
 //! Configs and requests nobody would write, made by changing those of the other tests.
 
-use super::corpus::cases;
+use super::corpus::{BCRYPT, cases};
 use super::examples;
 use super::scenes::{PORTS, scenes};
 use serde_json::{Value, json};
@@ -95,6 +95,7 @@ const PIECES: &[&str] = &[
     "0000-01-01T00:00:00+23:59",
     "\\u0000",
     "\\ud800",
+    BCRYPT,
 ];
 
 const VALUES: &[&str] = &[
@@ -282,6 +283,10 @@ pub fn request(report: &Value, rng: &mut Rng) -> Value {
                 (origin["url"].as_str().unwrap().to_owned(), json!(status))
             })
             .collect();
+    }
+    if rng.below(3) == 0 {
+        request["login"] = json!(rng.pick(&["right", "wrong", "none"]));
+        request["user"] = json!(rng.pick(&["alice", "bob", "", "a:b", "é", "\n"]));
     }
     if rng.below(20) == 0 {
         request["now"] = json!(*rng.pick(&[i64::MIN, -1, 0, i64::MAX]));

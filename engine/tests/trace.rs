@@ -3,6 +3,7 @@
 
 mod support;
 
+use base64ct::{Base64, Encoding};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
@@ -78,6 +79,15 @@ fn plays(scene: &Scene) -> Result<(), String> {
             .iter()
             .map(|(name, status)| (url_of(name), *status))
             .collect();
+        // The visitor's own login is right, unless the scene says otherwise.
+        let own = headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("authorization"));
+        let login = match request.login {
+            Some((_, false)) => "wrong",
+            None if !own => "none",
+            _ => "right",
+        };
         let traced = trace(
             &text,
             "json",
@@ -85,6 +95,7 @@ fn plays(scene: &Scene) -> Result<(), String> {
                 "method": request.method, "url": url, "protocol": request.protocol,
                 "headers": headers, "client": "127.0.0.1", "files": files,
                 "down": [url_of("dead")], "auth": auth,
+                "login": login, "user": request.login.map(|(user, _)| user),
             }),
             &BTreeMap::new(),
             SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64,
@@ -104,7 +115,14 @@ fn plays(scene: &Scene) -> Result<(), String> {
             }
         }
         seen.take();
-        let answer = send(request, &url, &headers);
+        // A browser sends a login once a step has asked for one.
+        let mut sent = headers.clone();
+        if let Some((user, right)) = request.login.filter(|_| !own && asks_for_login(&traced)) {
+            let password = if right { "made-up" } else { "not this" };
+            let login = Base64::encode_string(format!("{user}:{password}").as_bytes());
+            sent.push(("Authorization", format!("Basic {login}")));
+        }
+        let answer = send(request, &url, &sent);
         let mut wrong = Vec::new();
         let quiet = ports["quiet"];
         compare(
@@ -181,7 +199,15 @@ fn send(request: &Request, url: &str, headers: &[(&str, String)]) -> Option<Answ
 /// The checks of auth steps that a trace foresees.
 fn checks(traced: &Value) -> impl Iterator<Item = &Value> {
     let events = traced["events"].as_array().into_iter().flatten();
-    events.filter(|event| event["did"]["kind"] == "forwardAuth")
+    events.filter(|event| checks_who(&event["did"]))
+}
+
+fn checks_who(did: &Value) -> bool {
+    did["kind"] == "forwardAuth" || did["kind"] == "basicAuth"
+}
+
+fn asks_for_login(traced: &Value) -> bool {
+    checks(traced).any(|check| check["did"]["kind"] == "basicAuth")
 }
 
 /// The port of the auth server that a check asks.
@@ -263,7 +289,11 @@ fn compare(
         for check in checks(traced).filter(|check| check["did"]["result"] == "passed") {
             for copy in check["did"]["copies"].as_array().unwrap() {
                 let (name, value) = (copy["name"].as_str().unwrap(), copy["value"].as_str());
-                if !value.is_some_and(|value| head.contains(&format!("\r\n{name}: {value}\r\n"))) {
+                let there = match value {
+                    Some(value) => head.contains(&format!("\r\n{name}: {value}\r\n")),
+                    None => !head.contains(&format!("\r\n{name}: ")),
+                };
+                if !there {
                     differ("copied", &head, copy);
                 }
             }
@@ -345,7 +375,7 @@ fn cached(traced: &Value, answer: Option<&Answer>, wrong: &mut Vec<String>) {
 fn route(map: &Value, traced: &Value) -> Option<String> {
     let last = traced["events"].as_array()?.last()?;
     let did = &last["did"];
-    let refuses = did["kind"] == "limit" || did["kind"] == "forwardAuth";
+    let refuses = did["kind"] == "limit" || checks_who(did);
     if did["kind"] != "answer" && !(refuses && did.get("refused").is_some()) {
         return None;
     }
