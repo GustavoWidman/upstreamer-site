@@ -178,7 +178,8 @@ def other_machines_are_told(box):
     ):
         env = {"SYSTEM": system, "MACHINE": cpu}
         box.install(env=env, path=f"{fakes}:{box.path}").fails(text)
-    box.install("--service", path="/usr/bin:/bin").fails("a service needs systemd")
+    if not Path("/run/systemd/system").exists():
+        box.install("--service").fails("a service needs systemd")
 
 
 @home

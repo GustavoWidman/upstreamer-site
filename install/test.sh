@@ -5,10 +5,11 @@
 #   here     the scenarios that stay inside a home, each in a throwaway one, in every shell here
 #   github   one install, update and removal of the real releases, from github
 #
-# and, only when named, in a virtual machine that nix builds or sends to a builder for x86_64-linux:
+# and, only when named, on machines that nix has as builders:
 #
 #   linux    every scenario in containers of debian, ubuntu, fedora, alpine and arch, and as a
-#            service under three versions of systemd
+#            service under three versions of systemd, in virtual machines for x86_64-linux
+#   arm      the scenarios that stay inside a home, on aarch64-linux
 #
 # It never touches this machine's /usr/local, /etc or services.
 set -eu
@@ -45,19 +46,20 @@ releases() {
 here() { releases; python3 test/scenarios.py "$cache" sh: dash: bash: zsh:; }
 github() { releases; python3 test/scenarios.py "$cache" github:; }
 
-linux() {
+# elsewhere <part of vm.nix>...
+elsewhere() {
   logs=$(mktemp -d)
-  for part in distributions systemd; do
+  for part in "$@"; do
     nix build --impure --print-build-logs --out-link "$logs/$part" --expr "
-      (import ./test/vm.nix {
-        pkgs = (builtins.getFlake (toString ../.)).inputs.nixpkgs.legacyPackages.x86_64-linux;
-      }).$part" >"$logs/$part.log" 2>&1 &
+      let packages = (builtins.getFlake (toString ../.)).inputs.nixpkgs.legacyPackages;
+      in (import ./test/vm.nix { pkgs = packages.x86_64-linux; arm = packages.aarch64-linux; }).$part
+    " >"$logs/$part.log" 2>&1 &
   done
   wait
   failed=0
-  for part in distributions systemd; do
+  for part in "$@"; do
     if [ ! -e "$logs/$part/log" ]; then
-      echo "$part: the virtual machine did not get to the scenarios:"
+      echo "$part: it did not get to the scenarios:"
       tail -n 20 "$logs/$part.log"
       failed=1
       continue
@@ -68,10 +70,13 @@ linux() {
   [ "$failed" = 0 ]
 }
 
+linux() { elsewhere distributions systemd; }
+arm() { elsewhere arm; }
+
 if [ $# = 0 ]; then set -- lint here github; fi
 for part in "$@"; do
   case $part in
-    lint | here | github | linux) "$part" ;;
-    *) echo "usage: install/test.sh [lint] [here] [github] [linux]" >&2; exit 2 ;;
+    lint | here | github | linux | arm) "$part" ;;
+    *) echo "usage: install/test.sh [lint] [here] [github] [linux] [arm]" >&2; exit 2 ;;
   esac
 done

@@ -186,13 +186,20 @@ class Box:
 class Here(Box):
     """This machine, with a home of its own and none of the user's PATH."""
 
-    path = "/usr/bin:/bin:/usr/sbin:/sbin"
+    path = os.environ.get("SYSTEM_PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
 
     def __init__(self, host, shell="sh"):
         self.host, self.shell = host, shell
         self.home = tempfile.mkdtemp(prefix="upstreamer-home-")
         self.bin = f"{self.home}/.local/bin"
         self.share = f"{self.home}/.local/share/upstreamer-installer"
+        # whatever goes wrong, it never becomes root here
+        for name in ("sudo", "doas"):
+            refuses = Path(self.home, "no-root", name)
+            refuses.parent.mkdir(exist_ok=True)
+            refuses.write_text("#!/bin/sh\nexit 1\n")
+            refuses.chmod(0o755)
+        self.path = f"{self.home}/no-root:{Here.path}"
         if shell == "zsh":
             # called sh it acts as one, and does not read this machine's zshenv, which may set PATH
             self.shell = f"{self.home}/zsh/sh"

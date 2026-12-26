@@ -2,7 +2,7 @@
 # so they run on any machine or remote builder that nix can use, with nothing else installed.
 #
 # The programs are the real ones of the releases; the images are pinned by their digests.
-{ pkgs }:
+{ pkgs, arm ? null }:
 let
   inherit (pkgs) lib;
 
@@ -126,4 +126,31 @@ in
 {
   distributions = vm "distributions" distributions "debian: ubuntu: fedora: alpine: archlinux:";
   systemd = vm "systemd" withSystemd "systemd";
+
+  # 64-bit arm, without a virtual machine: the scenarios that stay in a home, in nix's own sandbox.
+  arm =
+    arm.runCommand "installer-arm"
+      {
+        nativeBuildInputs = with arm; [ python3 dash zsh curl ];
+        program = arm.fetchurl {
+          url = "https://github.com/GustavoWidman/upstreamer/releases/download/v0.13.1/upstreamer-aarch64-linux";
+          sha256 = "10b40e76a644016c2fde13c0d170d382ed415534866145df94c5bb7f832cb450";
+        };
+        older = arm.fetchurl {
+          url = "https://github.com/GustavoWidman/upstreamer/releases/download/v0.13.0/upstreamer-aarch64-linux";
+          sha256 = "ddffd6cc9c93c529a303fa256b14be33b603fedb50a416ff3cd6458eaf5e3133";
+        };
+      }
+      ''
+        for release in 0.13.0:$older 0.13.1:$program; do
+          mkdir -p releases/''${release%%:*}
+          cp ''${release#*:} releases/''${release%%:*}/upstreamer-aarch64-linux
+          (cd releases/''${release%%:*} && sha256sum upstreamer-aarch64-linux >SHA256SUMS)
+        done
+        mkdir -p $out
+        status=0
+        SYSTEM_PATH=$PATH JOBS=4 python3 ${install}/test/scenarios.py releases sh: dash: bash: zsh: >$out/log 2>&1 ||
+          status=$?
+        echo $status >$out/status
+      '';
 }
