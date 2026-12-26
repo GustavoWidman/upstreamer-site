@@ -44,6 +44,7 @@ export class Editor {
     });
     // Firefox tells of a caret in a field there and nowhere else.
     this.field.addEventListener("selectionchange", () => this.caret());
+    new ResizeObserver(() => this.follow()).observe(options.box);
     this.draw();
   }
 
@@ -128,11 +129,12 @@ export class Editor {
   }
 
   private insert(text: string): void {
-    // The one way to change a field that its undo knows of.
-    const done = text
-      ? document.execCommand("insertText", false, text)
-      : document.execCommand("delete");
-    if (done) return;
+    // The one way to change a field that its undo knows of. It writes where the focus is, and a
+    // field that is not shown cannot have it.
+    const focused = document.activeElement === this.field;
+    const write = (): boolean =>
+      text ? document.execCommand("insertText", false, text) : document.execCommand("delete");
+    if (focused && write()) return;
     const { selectionStart, selectionEnd } = this.field;
     this.field.setRangeText(text, selectionStart, selectionEnd, "end");
     this.edited();
@@ -145,7 +147,40 @@ export class Editor {
     this.caret();
   }
 
+  /** Where the caret is on the screen, read from the same place in the coloured text. */
+  private caretBox(): DOMRect | undefined {
+    const row = this.row(this.caretLine);
+    if (!row) return undefined;
+    let left = this.field.selectionStart - this.offset(this.caretLine);
+    const letters = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    for (let node = letters.nextNode(); node; node = letters.nextNode()) {
+      const { length } = node.textContent!;
+      if (left <= length) {
+        const range = document.createRange();
+        range.setStart(node, Math.max(0, left - 1));
+        range.setEnd(node, left);
+        return range.getBoundingClientRect();
+      }
+      left -= length;
+    }
+    return row.getBoundingClientRect();
+  }
+
+  /** Keeps the caret in sight. Not every browser scrolls a box for the field in it. */
+  private follow(): void {
+    if (document.activeElement !== this.field) return;
+    const caret = this.caretBox();
+    if (!caret) return;
+    const { box } = this.options;
+    const view = box.getBoundingClientRect();
+    const margin = Math.min(caret.height, (view.height - caret.height) / 2);
+    const [over, under] = [view.top + margin - caret.top, caret.bottom + margin - view.bottom];
+    if (over > 0) box.scrollTop -= over;
+    else if (under > 0) box.scrollTop += under;
+  }
+
   private caret(): void {
+    this.follow();
     const line = this.caretLine;
     if (line === this.line) return;
     this.line = line;

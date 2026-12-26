@@ -29,9 +29,8 @@ const page = $("#main");
 
 /* ---------------------------------------------------------------- what there is */
 
-/** The last config that compiled, and whether the file is another one by now. */
+/** The last config that compiled. The file may be another one by now. */
 let now: Running | undefined;
-let broken = false;
 let includes: Record<string, string> = {};
 /** The included file in the editor, or null for the config itself. */
 let file: string | null = null;
@@ -172,7 +171,7 @@ const shaft = new Shaft($(".machine"), list, drawing, {
     if (row.step.file && row.step.file !== file) edit(row.step.file);
     else if (!row.step.file && file) edit(null);
     editor.light(linesOf(row), true);
-    chosen(row);
+    shaft.mark(row.key);
   },
   turn({ origin }) {
     const next = { up: "down", down: "slow", slow: "up" } as const;
@@ -210,6 +209,9 @@ const editor = new Editor({
   moved: (line) => caret(line),
 });
 
+/** The step the caret is in. */
+let here: string | undefined;
+
 function caret(line: number): void {
   const text = editor.text.split("\n")[line - 1] ?? "";
   let row: Row | undefined;
@@ -220,23 +222,17 @@ function caret(line: number): void {
     if (place) visit(now.sites.indexOf(place));
     row = found?.row;
   }
-  chosen(row);
+  shaft.mark((here = row?.key));
   const { title, href } = guide(text, row);
   const link = $<HTMLAnchorElement>(".guide");
   write(link, `docs: ${title}`);
   link.href = href;
 }
 
-/** Marks the row the caret is in. */
-function chosen(row: Row | undefined): void {
-  for (const item of list.querySelectorAll(".here")) item.classList.remove("here");
-  if (!row) return;
-  const item = list.querySelector(`[data-key="${row.key}"]`);
-  item?.classList.add("here");
-  if (narrow.matches) item?.scrollIntoView({ block: "nearest", behavior: "instant" });
-}
-
 let compiling = 0;
+let judging = 0;
+/** Milliseconds a mistake has to stand before it is told, so that no half word is one. */
+const PATIENCE = 450;
 
 /** Asks the compiler about the file. A mistake leaves the config that runs alone. */
 async function compile(): Promise<void> {
@@ -250,10 +246,9 @@ async function compile(): Promise<void> {
     return;
   }
   if (turn !== compiling) return;
-  broken = !report.ok;
-  page.classList.toggle("broken", broken);
+  window.clearTimeout(judging);
   if (!report.ok) {
-    judge(report.diagnostics);
+    judging = window.setTimeout(judge, now ? PATIENCE : 0, report.diagnostics);
     return;
   }
   now = running(report, asked.text, now);
@@ -334,7 +329,7 @@ function judge(diagnostics: Diagnostic[]): void {
   }
   const path = first.source === "playground" ? /includes (\S+),/.exec(first.message)?.[1] : null;
   if (path) help.append(button("write that file here", () => edit(path)));
-  if (now) help.append("the last good file is still running");
+  if (now) help.append("the last good file still runs");
   verdictBox.replaceChildren(told(first), help);
 }
 
@@ -454,7 +449,7 @@ function visit(n: number): void {
   site = n;
   traffic.clear();
   walk = undefined;
-  requested = false;
+  written = false;
   draw();
 }
 
@@ -504,9 +499,9 @@ async function suggest(): Promise<void> {
         );
         chips();
         if (mode === "request") {
-          if (!requested)
-            fill(suggestions.find((one) => one.request.url.startsWith("https")) ?? suggestions[0]);
-          else void send(false);
+          const fits = written || suggestions.some((one) => one.text === asking.text);
+          if (!fits) fill();
+          void send(!fits);
         }
       }
     } catch (error) {
@@ -547,18 +542,21 @@ const asking = new Editor({
   box: $(".sheet"),
   language: () => "http",
   changed: () => {
-    requested = true;
+    written = true;
     chips();
   },
   enter: () => void send(),
 });
-/** Whether the visitor chose or wrote the request that is there. */
-let requested = false;
+/** Whether the visitor wrote the request that is there. The others go with their config. */
+let written = false;
 const from = $<HTMLInputElement>(".from input");
 const answer = $(".answer");
 
-function fill(one: Suggestion | undefined): void {
+function fill(
+  one = suggestions.find(({ request }) => request.url.startsWith("https")) ?? suggestions[0],
+): void {
   if (!one) return;
+  written = false;
   asking.start(one.text);
   chips();
 }
@@ -569,7 +567,6 @@ let sending = 0;
 async function send(slowly = true): Promise<void> {
   const shown = view();
   if (!now || !shown) return;
-  requested = true;
   const turn = (sending += 1);
   const running = now;
   const request = {
@@ -721,8 +718,8 @@ function count(): void {
       const left = Math.ceil(health.ejectedUntil - time);
       const rate = mode === "traffic" ? perSecond(state.asked.rate(time)) : "";
       let text = condition === "up" ? rate : condition === "slow" ? `slow ${rate}` : "down";
-      if (health.probeDown) text = condition === "down" ? "down, seen" : "out";
-      else if (left > 0) text = `${condition === "down" ? "down" : "back"}, out ${left}s`;
+      if (health.probeDown) text = "out";
+      else if (left > 0) text = `out ${left}s`;
       shaft.countWheel(row.key, wheel.key, text, condition);
     }
   }
@@ -758,7 +755,7 @@ function open(tab: Tab): void {
     page.dataset.mode = mode;
     if (mode === "request") {
       for (const row of view()?.rows ?? []) shaft.count(row.key, "", "");
-      if (!requested) fill(suggestions[0]);
+      if (!asking.text) fill();
       void send();
     } else {
       walk = undefined;
@@ -789,6 +786,7 @@ function fit(): void {
   if (!sight || !typing) return;
   page.style.setProperty("--top", `${sight.offsetTop}px`);
   page.style.setProperty("--tall", `${sight.height}px`);
+  shaft.mark(here);
 }
 sight?.addEventListener("resize", fit);
 sight?.addEventListener("scroll", fit);

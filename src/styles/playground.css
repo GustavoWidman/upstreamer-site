@@ -89,7 +89,7 @@
 .file {
   grid-area: panel;
   display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   min-height: 0;
 }
 .tools {
@@ -135,7 +135,6 @@
   color: var(--dim);
 }
 .paper {
-  grid-row: 2;
   counter-reset: line;
 }
 .paper pre > div {
@@ -167,10 +166,9 @@
   white-space: nowrap;
 }
 .verdict {
-  grid-row: 1;
   min-width: 0;
   padding: 10px var(--side);
-  border-bottom: 1px solid var(--edge);
+  border-top: 1px solid var(--edge);
   color: var(--dim);
   font: 500 14px/1.45 var(--mono);
 }
@@ -244,7 +242,7 @@ ol.rows {
   grid-template-columns: var(--part) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 8px;
-  min-height: 60px;
+  min-height: 64px;
   transition: opacity 0.18s;
 }
 .row .part {
@@ -274,6 +272,9 @@ ol.rows {
 .row .why {
   color: var(--dim);
 }
+.row[data-standing] .why {
+  white-space: normal;
+}
 .row .live {
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -296,6 +297,9 @@ ol.rows {
 .row[data-standing="ahead"],
 .choosing .row:not(.lit, .intake) {
   opacity: 0.5;
+}
+.row.row.lit {
+  opacity: 1;
 }
 .row[data-standing="passed"] .name {
   color: var(--dim);
@@ -414,6 +418,9 @@ ol.rows {
   font-size: 19px;
   font-weight: 500;
   line-height: 1.2;
+}
+.rate span {
+  white-space: nowrap;
 }
 .rate output,
 .answer .status b {
@@ -638,11 +645,14 @@ ul.counts {
   background: var(--ground);
   grid-template-rows: minmax(0, 34fr) 0 minmax(0, 66fr);
 }
+.typing .wheels.wheels {
+  --disc: 40px;
+}
+.typing .paper {
+  border-top: 1px solid var(--edge);
+}
 .typing .play :is(.tabs, .tools, .sites, .from) {
   display: none;
-}
-.typing .file {
-  grid-template-rows: auto minmax(0, 1fr);
 }
 
 /* A phone on its side: the machine beside the text. */
@@ -669,6 +679,9 @@ ul.counts {
   }
   .play .file {
     grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .paper {
+    grid-row: 2;
   }
   .tools {
     grid-row: 1;
@@ -698,13 +711,14 @@ ul.counts {
   .ask {
     display: block;
     grid-area: ask;
-    height: 248px;
+    min-height: 248px;
+    padding-bottom: 20px;
   }
   .tabs {
     padding: 0;
   }
   .panel {
-    height: calc(100% - 44px);
+    overflow: visible;
     padding: 18px 0 0;
   }
   .play:not([data-mode="request"]) .panel.traffic,
@@ -722,7 +736,13 @@ ul.counts {
   .panel > .answer {
     grid-column: 2;
     grid-row: 1 / -1;
+    /* As high as what is beside it, and no higher. */
+    height: 0;
+    min-height: 100%;
     margin: 0;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--edge) transparent;
   }
   .answer .status {
     margin-top: 0;
@@ -739,7 +759,7 @@ ul.counts {
   }
   .row {
     column-gap: 24px;
-    min-height: clamp(38px, calc((100cqh - 112px) / var(--count, 4)), 150px);
+    min-height: clamp(48px, calc((100cqh - 112px) / var(--count, 4)), 150px);
   }
   .row .main {
     min-height: 0;
@@ -767,9 +787,11 @@ ul.counts {
   }
   .wheels[data-size="1"] {
     --disc: 64px;
+    max-width: 380px;
   }
   .wheels[data-size="2"] {
     --disc: 44px;
+    max-width: 340px;
   }
   /* As much above a wheel as its name takes below, so that its axle is in the middle of the row. */
   .wheel button {

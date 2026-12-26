@@ -247,9 +247,18 @@ export class Shaft {
     const { box } = this;
     const [view, at] = [box.getBoundingClientRect(), item.getBoundingClientRect()];
     if (at.top >= view.top && at.bottom <= view.bottom) return;
-    const top = box.scrollTop + at.top - view.top - (view.height - at.height) / 2;
+    // A row that does not fit shows its end, where its origins are.
+    const middle = Math.max(at.top + at.height / 2, at.bottom - view.height / 2);
+    const top = box.scrollTop + middle - view.top - view.height / 2;
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
     box.scrollTo({ top, behavior: still ? "instant" : "smooth" });
+  }
+
+  /** Marks the row the caret is in, and shows it. */
+  mark(key: string | undefined): void {
+    for (const [name, { item }] of this.shown) item.classList.toggle("here", name === key);
+    const marked = this.shown.get(key ?? "");
+    if (marked) this.show(marked.item);
   }
 
   /** Says what a request met at each step. */
