@@ -225,7 +225,8 @@ menu_keys() {
     fi
   } >/dev/tty
   while :; do
-    if ! read_key; then CHOICE=0; break; fi
+    # ctrl-c can end the read alone, and then no trap runs
+    read_key || exit 130
     was=$CHOICE
     case $KEY in
       '') continue ;;
