@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "ASTRO_TELEMETRY_DISABLED=1 astro dev",
     "build": "ASTRO_TELEMETRY_DISABLED=1 astro build",
+    "preview": "bun scripts/preview.ts",
     "check": "ASTRO_TELEMETRY_DISABLED=1 astro check",
     "check:examples": "bun scripts/check-examples.ts",
     "check:site": "bun scripts/check-site.ts",
@@ -13,6 +14,7 @@
     "format": "oxfmt"
   },
   "dependencies": {
+    "@astrojs/markdown-satteri": "^0.5.1",
     "astro": "^7.5.3",
     "shiki": "^4.8.2"
   },

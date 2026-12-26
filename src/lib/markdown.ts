@@ -1,36 +1,78 @@
-import { deflateRawSync } from "node:zlib";
+import { satteri, satteriHeadingIdsPlugin } from "@astrojs/markdown-satteri";
+import type { HastPluginDefinition } from "satteri";
 
-import type { ShikiTransformer } from "shiki";
-
-import { wholeConfig } from "./examples";
-import { PLAYGROUND } from "./share";
-
-/** `playgroundLink` of `share.ts` for a transformer, which has to answer at once. */
-function linkTo(config: string): string {
-  return `${PLAYGROUND}#config=${deflateRawSync(config).toString("base64url")}`;
+/** The names of a table's columns say how it is laid out on a narrow screen. */
+function kindOf(columns: string[]): string {
+  if (columns.join(" ") === "key default meaning") return "keys";
+  return columns.length === 2 ? "pairs" : "figures";
 }
 
-/** Gives a TOML example marked `playground` a link that opens the whole config it stands for. */
-export const playgroundExamples: ShikiTransformer = {
-  name: "playground-examples",
-  root(root) {
-    const marks = this.options.meta?.__raw?.split(/\s+/) ?? [];
-    if (!marks.includes("playground")) return;
-    root.children = [
+/**
+ * Readies the tables and headings of a page. A table gets a box to scroll in and the kind of its
+ * layout, and each key of a reference table gets an id, `<section>.<key>`, for links and the
+ * search. A heading gets a link to itself.
+ */
+function structure(): HastPluginDefinition {
+  let section = "";
+  const ids = new Set<string>();
+  const unique = (id: string): string => {
+    let free = id;
+    for (let n = 2; ids.has(free); n += 1) free = `${id}-${n}`;
+    ids.add(free);
+    return free;
+  };
+  return {
+    name: "structure",
+    element: [
       {
-        type: "element",
-        tagName: "figure",
-        properties: { class: "example", "data-mistake": marks.includes("error") || undefined },
-        children: [
-          ...root.children.filter((child) => child.type === "element"),
-          {
+        filter: ["h2", "h3"],
+        visit(heading, context) {
+          section = String(heading.properties.id ?? "");
+          if (!section) return;
+          context.appendChild(heading, {
             type: "element",
             tagName: "a",
-            properties: { href: linkTo(wholeConfig(this.source)) },
-            children: [{ type: "text", value: "Open in the playground" }],
-          },
-        ],
+            properties: { class: "anchor", href: `#${section}`, ariaLabel: "link to this section" },
+            children: [],
+          });
+        },
       },
-    ];
-  },
-};
+      {
+        filter: ["table"],
+        visit(table, context) {
+          const elements = (node: { children: readonly unknown[] }, name: string) =>
+            node.children.filter(
+              (child): child is typeof table =>
+                (child as typeof table).type === "element" &&
+                (child as typeof table).tagName === name,
+            );
+          const head = elements(table, "thead").flatMap((part) => elements(part, "tr"));
+          const columns = head
+            .flatMap((row) => elements(row, "th"))
+            .map((cell) => context.textContent(cell));
+          const kind = kindOf(columns);
+          if (kind === "keys") {
+            const rows = elements(table, "tbody").flatMap((part) => elements(part, "tr"));
+            for (const row of rows) {
+              const [cell] = elements(row, "td");
+              const [name] = cell ? elements(cell, "code") : [];
+              if (!name) continue;
+              context.setProperty(row, "id", unique(`${section}.${context.textContent(name)}`));
+            }
+          }
+          context.wrapNode(table, {
+            type: "element",
+            tagName: "div",
+            properties: { class: `table ${kind}` },
+            children: [],
+          });
+        },
+      },
+    ],
+  };
+}
+
+/** Astro's Markdown processor with the structure the docs' stylesheet and search rely on. */
+export const processor = satteri({
+  hastPlugins: [satteriHeadingIdsPlugin(), structure],
+});

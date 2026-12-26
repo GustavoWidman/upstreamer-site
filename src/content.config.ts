@@ -50,7 +50,7 @@ function sources(): Source[] {
   return pages.toSorted((a, b) => DOC_ORDER.indexOf(a.slug) - DOC_ORDER.indexOf(b.slug));
 }
 
-/** Marks the TOML examples of a guide, for `playgroundExamples` to give each one its link. */
+/** Marks the TOML examples of a guide, for `figures` to give each one its link. */
 function markExamples(markdown: string): string {
   return markdown.replaceAll(/^( *)```toml(.*)$/gm, "$1```toml$2 playground");
 }

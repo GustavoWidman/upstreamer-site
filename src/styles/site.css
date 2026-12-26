@@ -30,18 +30,6 @@
   --header: 60px;
   --side: 20px;
 
-  --astro-code-foreground: var(--ink);
-  --astro-code-background: var(--well);
-  --astro-code-token-string: var(--ink);
-  --astro-code-token-string-expression: var(--ink);
-  --astro-code-token-constant: var(--ink);
-  --astro-code-token-comment: var(--dim);
-  --astro-code-token-punctuation: var(--dim);
-  --astro-code-token-keyword: var(--dim);
-  --astro-code-token-parameter: var(--dim);
-  --astro-code-token-function: var(--ink);
-  --astro-code-token-link: var(--ink);
-
   color-scheme: dark;
 }
 @media (min-width: 900px) {
@@ -135,6 +123,17 @@ ol[role="list"] {
   border-radius: 6px;
   background: var(--ink);
   color: var(--ground);
+}
+
+/* A page of the site follows another without a flash, where the browser can. */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-group(root) {
+  animation-duration: 0.16s;
+}
+.header {
+  view-transition-name: header;
 }
 
 /* The bar at the top. Text that scrolls under it fades into the ground. */
@@ -339,11 +338,11 @@ ol[role="list"] {
   gap: 0 32px;
   padding: 28px var(--side) 32px;
 }
-.footer p {
+.footer p:not(.links) {
   color: var(--dim);
   font-size: 16px;
 }
-.footer p a {
+.footer p:not(.links) a {
   color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -358,7 +357,7 @@ ol[role="list"] {
     background-size: 0 1.5px;
     color: var(--hot);
   }
-  .footer p a:hover {
+  .footer p:not(.links) a:hover {
     color: var(--hot);
   }
 }

@@ -1,6 +1,6 @@
 /**
- * Copies the text a `data-copy` button names, or the text of the element whose id is in
- * `data-copy-from`. The button's parent carries the outcome as a class for the stylesheet:
+ * Copies the text a `data-copy` button names, or the code beside it when it names none. The
+ * button's parent carries the outcome as a class for the stylesheet:
  * `copied`, then `leaving`, or `failed` with the text selected for the reader to copy.
  */
 
@@ -60,16 +60,15 @@ function show(holder: Element, state: string): void {
 
 document.addEventListener("click", async (event) => {
   const button = event.target instanceof Element ? event.target.closest("button") : null;
-  if (!button || !button.matches("[data-copy], [data-copy-from]")) return;
-  const holder = button.parentElement ?? button;
-  const source = document.getElementById(button.dataset.copyFrom ?? "");
-  const done = await copy(button.dataset.copy ?? source?.innerText ?? "");
+  const holder = button?.parentElement;
+  if (!holder || button.dataset.copy === undefined) return;
+  const code = holder.querySelector("code");
+  const done = await copy(button.dataset.copy || (code?.textContent ?? ""));
   show(holder, done ? "copied" : "failed");
   say(done ? "copied" : "copying failed, select the text instead");
   if (done) {
     button.dispatchEvent(new CustomEvent("copied", { bubbles: true }));
-  } else {
-    const text = holder.querySelector("code");
-    if (text) window.getSelection()?.selectAllChildren(text);
+  } else if (code) {
+    window.getSelection()?.selectAllChildren(code);
   }
 });
