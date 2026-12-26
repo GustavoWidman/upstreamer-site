@@ -12,6 +12,7 @@ export const PARTS: Record<string, PartName> = {
   "load-balancing": "manifold",
   caching: "accumulator",
   "forward-auth": "check",
+  "basic-auth": "check",
   "rate-limits": "limit",
   "body-limits": "throat",
   errors: "relief",

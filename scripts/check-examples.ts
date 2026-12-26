@@ -12,6 +12,11 @@ import { examplesOf, wholeConfig } from "../src/lib/examples";
 
 const program = process.env.UPSTREAMER ?? "upstreamer";
 const work = mkdtempSync(join(tmpdir(), "examples-"));
+// The one file that examples name and `check` reads.
+const USERS = "/etc/upstreamer/users";
+const users = join(work, "users");
+const [, hash] = /alice = "([^"]+)"/.exec(readFileSync("docs/basic-auth.md", "utf8")) ?? [];
+writeFileSync(users, `alice:${hash}\n`);
 let checked = 0;
 const failures: string[] = [];
 
@@ -19,7 +24,7 @@ const pages = [...new Glob("docs/**/*.md").scanSync(".")].sort();
 for (const page of pages) {
   for (const example of examplesOf(readFileSync(page, "utf8"))) {
     const file = join(work, "upstreamer.toml");
-    writeFileSync(file, wholeConfig(example.text));
+    writeFileSync(file, wholeConfig(example.text).replaceAll(USERS, users));
     const run = Bun.spawnSync([program, "check", file], { stderr: "pipe", stdout: "pipe" });
     const said = run.stderr.toString().replaceAll(`${file}:`, "").trim();
     checked += 1;

@@ -35,7 +35,7 @@ accessLog = "/var/log/upstreamer/app.log"
 routes = [{ proxy = "http://127.0.0.1:3000" }]
 ```
 
-Each request is one line of JSON with the time, the client's address, the host, the method, the target, the status, the bytes sent, the duration, and the origin that answered. On a cached step, `cache` says how it was answered: `hit`, `stale`, `revalidated`, `miss`, or `bypass`. Behind [a login](/docs/forward-auth), `user` says who it was, and `auth` whether the request `passed`, was `denied`, or the check `failed`.
+Each request is one line of JSON with the time, the client's address, the host, the method, the target, the status, the bytes sent, the duration, and the origin that answered. On a cached step, `cache` says how it was answered: `hit`, `stale`, `revalidated`, `miss`, or `bypass`. Behind [a login](/docs/forward-auth) or [a password](/docs/basic-auth), `user` says who it was, and `auth` whether the request `passed`, was `denied`, or the check `failed`.
 
 With [the systemd unit](/docs/service), add `LogsDirectory=upstreamer` so that the service may write there.
 

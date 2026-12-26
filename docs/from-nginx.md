@@ -80,6 +80,7 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 | `proxy_cache_use_stale error timeout http_502` | `proxy.cache.staleIfError = "24h"` |
 | `proxy_cache_lock on` | always on |
 | `auth_request` | [`forwardAuth`](/docs/forward-auth) |
+| `auth_basic`, `auth_basic_user_file` | [`basicAuth.usersFile`](/docs/basic-auth), with bcrypt or argon2id hashes |
 | `limit_req` | `limit = { rate = "10/s", burst = 20 }` |
 | `client_max_body_size 10m` | `maxBody = "10MiB"`. Unlike nginx, which stops at 1 MB, upstreamer has [no limit](/docs/body-limits) until you set one |
 | `try_files $uri /index.html` | `tryFiles = { root, paths = ["{path}", "/index.html"] }` |
@@ -95,4 +96,4 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 
 ## What has no counterpart
 
-upstreamer does not talk FastCGI or uWSGI, check a password itself, or load modules. If you need one of these, keep nginx for it, behind upstreamer or beside it.
+upstreamer does not talk FastCGI or uWSGI, or load modules. If you need one of these, keep nginx for it, behind upstreamer or beside it.

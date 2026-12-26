@@ -11,6 +11,7 @@ export const DOCS = [
       "load-balancing",
       "caching",
       "forward-auth",
+      "basic-auth",
       "rate-limits",
       "body-limits",
       "errors",
