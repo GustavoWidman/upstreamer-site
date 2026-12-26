@@ -207,7 +207,7 @@ impl Before {
 fn answered(outcome: &Outcome<'_>, ex: &Exchange) -> Value {
     let text = |span: &ASpan| lossy(ex.arena.get(*span));
     match outcome {
-        Outcome::Proxy(_) => json!({ "kind": "answer", "with": "proxy" }),
+        Outcome::Proxy(_) | Outcome::Cached(_) => json!({ "kind": "answer", "with": "proxy" }),
         Outcome::Files { root, .. } => {
             json!({ "kind": "answer", "with": "files", "root": text(root) })
         }

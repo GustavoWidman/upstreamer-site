@@ -1,7 +1,9 @@
 //! Bodies, of which only the length matters here.
 
+use crate::cache::Filling;
 use crate::files::FileBody;
-use crate::proto::h1::codec::OutFraming;
+use crate::proto::h1::codec::{Framing, OutFraming};
+use crate::runtime::Core;
 use bytes::Bytes;
 use std::marker::PhantomData;
 
@@ -9,9 +11,36 @@ pub(crate) enum Body {
     Empty,
     Bytes(Bytes),
     File(FileBody),
-    /// An origin's answer, or a page of metrics: a length nobody knows.
+    Upstream(UpstreamBody),
+    Cached(Bytes),
+    /// An origin's answer that the response cache keeps.
+    #[allow(dead_code)]
+    Filling(Box<Filling>),
+    /// A page of metrics, whose length nobody knows.
     Unknown,
     Encoded,
+}
+
+/// The largest body written in one go.
+pub(crate) const PIECE: usize = 64 * 1024;
+
+/// The body of an origin's answer. Its length is the origin's to say, and unknown here.
+#[derive(Default)]
+pub(crate) struct UpstreamBody {
+    pub track: Track,
+}
+
+#[derive(Default)]
+pub(crate) struct Track;
+
+impl Track {
+    pub fn framing(&self) -> Framing {
+        Framing::Chunked
+    }
+}
+
+impl UpstreamBody {
+    pub fn finish(self, _: &Core) {}
 }
 
 impl Body {
@@ -20,7 +49,8 @@ impl Body {
             Body::Empty => Some(0),
             Body::Bytes(bytes) => Some(bytes.len() as u64),
             Body::File(file) => Some(file.range.end - file.range.start),
-            Body::Unknown | Body::Encoded => None,
+            Body::Cached(bytes) => Some(bytes.len() as u64),
+            Body::Upstream(_) | Body::Filling(_) | Body::Unknown | Body::Encoded => None,
         }
     }
 }
@@ -68,6 +98,11 @@ impl RequestBody<'_> {
             RequestBody::Empty => OutFraming::None,
             RequestBody::Sent { framing, .. } => *framing,
         }
+    }
+
+    /// The body of a request without content, for one of several attempts to forward it.
+    pub fn lend(&mut self) -> RequestBody<'_> {
+        RequestBody::Empty
     }
 
     pub fn replayable(&self) -> bool {

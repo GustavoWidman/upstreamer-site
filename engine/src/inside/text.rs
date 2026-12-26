@@ -61,6 +61,7 @@ pub(crate) fn check_text(
         probed: plan.origins.iter().filter(|o| o.probe.is_some()).count(),
         limits: plan.limits.len(),
         limit_bytes: plan.limits.iter().map(|l| l.slots as usize * 8).sum(),
+        cache_bytes: plan.cache.map_or(0, |store| store.size),
         series: plan.metrics.then(|| crate::metrics::series(&plan)),
         sources: plan.sources.len(),
     };

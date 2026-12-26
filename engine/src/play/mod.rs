@@ -1,5 +1,6 @@
 //! The three functions of the playground, in JSON.
 
+mod cache;
 pub(crate) mod json;
 mod map;
 mod named;

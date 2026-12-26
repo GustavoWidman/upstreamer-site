@@ -63,6 +63,7 @@ const fn items(
 const MODULES: &[Module] = &[
     whole("config/mod.rs"),
     whole("config/acme.rs"),
+    whole("config/cache.rs"),
     whole("config/trust.rs"),
     whole("config/toml.rs"),
     whole("config/toml/convert.rs"),
@@ -74,6 +75,38 @@ const MODULES: &[Module] = &[
     },
     whole("plan/compile.rs"),
     whole("plan/compile/acme.rs"),
+    items(
+        "plan/compile/cache.rs",
+        "use super::{Compiler, Ctx, Where, fmt_duration};
+         use crate::cache::{policy, store::Store};
+         use crate::config::cache::{CacheSettings, CacheSpec, StoreSettings, Ttl};
+         use crate::config::{Dur, Members, ProxySpec, Size};
+         use crate::msg::{HeaderName, Known};
+         use crate::plan::template::{Placeholder, Scope};
+         use crate::plan::{
+             Action, Block, CLIENT_FIELDS, CachePlan, CachedProxy, HeaderOp, ProxyPlan, StoreSpec,
+             Template, Terminal, client_field,
+         };
+         use crate::stand::aws_lc_rs;
+         use std::sync::Arc;",
+        &[
+            "const DEFAULT_SIZE",
+            "const MIN_SIZE",
+            "const COMMON",
+            "struct Settings",
+            "impl Default for Settings",
+            "impl Compiler",
+            "fn bytes",
+            "fn identity",
+            "fn is_address",
+            "fn only_address",
+            "fn addressed",
+            "impl Site",
+            "fn varying",
+            "fn invalidating",
+        ],
+        &[],
+    ),
     whole("plan/compile/key.rs"),
     whole("plan/compile/labels.rs"),
     whole("plan/compile/limit.rs"),
@@ -107,6 +140,94 @@ const MODULES: &[Module] = &[
         inside: &["run_block"],
         ..whole("route.rs")
     },
+    whole("cache/policy.rs"),
+    whole("cache/record.rs"),
+    items(
+        "cache/mod.rs",
+        "mod answer;
+         mod copy;
+         pub(crate) mod policy;
+         mod record;
+         pub(crate) use crate::stand::store;
+         pub(crate) use answer::{fetch, lookup};
+         pub(crate) use copy::Filling;
+         use crate::plan::{Plan, StoreSpec};
+         use policy::Freshness;
+         use std::sync::Arc;
+         use store::{Local, RandomState, Store};",
+        &[
+            "struct Cache",
+            "impl Cache",
+            "struct CoreCache",
+            "impl CoreCache",
+        ],
+        &[],
+    ),
+    items(
+        "cache/copy.rs",
+        "use super::policy::Freshness;
+         use super::record;
+         use super::store::FillGuard;
+         use crate::msg::Fields;",
+        &["struct Copy", "impl Copy"],
+        &["filling"],
+    ),
+    items(
+        "cache/answer.rs",
+        "use super::copy::{Copy, Filling};
+         use super::policy::{
+             self, AcceptEncoding, Arrival, Asked, CacheStatus, Class, Defaults, Forwarded,
+             Freshness, State, Storable, Vary,
+         };
+         use super::store::{self, Ended, FillGuard, Instant, Role};
+         use super::{Cache, CoreCache, record};
+         use crate::body::{Body, PIECE, RequestBody};
+         use crate::exchange::{ASpan, CacheResult, Exchange, Scheme};
+         use crate::files::negotiate::{self, Conditional, RangeDecision, Validators};
+         use crate::interim::Interim;
+         use crate::msg::{Fields, Known, Method, ResponseHead, Status};
+         use crate::observe::Started;
+         use crate::pipeline::{self, Response};
+         use crate::plan::{CachePlan, CachedProxy, ProxyPlan};
+         use crate::proto::h1::codec::Framing;
+         use crate::proxy::{self, ProxyError};
+         use crate::runtime::{Core, CoreSnapshot};
+         use smallvec::SmallVec;
+         use std::hash::{BuildHasher, Hasher};
+         use std::io::Write;
+         use std::rc::Rc;
+         use std::sync::Arc;
+         use std::time::Duration;",
+        &[
+            "type Object",
+            "const FOLLOW",
+            "enum Missed",
+            "struct Query",
+            "fn lookup",
+            "fn fetch",
+            "fn invalidates",
+            "fn sent_host",
+            "fn write_uri",
+            "fn hash",
+            "fn uri",
+            "struct Origin",
+            "impl Origin",
+            "fn failed",
+            "struct Step",
+            "impl Step",
+            "struct Asking",
+            "impl Asking",
+            "fn answers",
+            "fn shares",
+            "fn prepare",
+            "fn conditions",
+            "fn not_modified",
+            "fn set_age",
+            "fn content_range",
+            "fn pieces",
+        ],
+        &["background"],
+    ),
     items(
         "files/mod.rs",
         "pub(crate) use crate::stand::catalog;
@@ -266,6 +387,7 @@ const MODULES: &[Module] = &[
          pub(crate) mod render;
          pub(crate) use counters::Cause;
          pub(crate) use crate::stand::metrics::{Counters, serve};
+         use crate::exchange::CacheResult;
          use crate::plan::{ListenerKind, Plan};
          use std::collections::HashSet;",
         &["fn series"],
@@ -348,6 +470,7 @@ const MODULES: &[Module] = &[
 /// The generated crate's root. `lib.rs` includes it.
 const ROOT: &[(&str, &str)] = &[
     ("acme", "acme/mod.rs"),
+    ("cache", "cache/mod.rs"),
     ("config", "config/mod.rs"),
     ("discover", "discover/mod.rs"),
     ("encode", "encode.rs"),

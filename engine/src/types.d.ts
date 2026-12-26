@@ -49,6 +49,8 @@ export interface ConfigMap {
   pools: Pool[];
   origins: Origin[];
   limits: Limit[];
+  /** The memory of the response cache, in bytes, and the ids of the steps that answer from it. */
+  cache: { size: number; steps: string[] } | null;
   /** Whether a step serves metrics. */
   metrics: boolean;
   trustedProxies: { from: string[]; header: string } | null;
@@ -195,6 +197,24 @@ export interface StepAction {
   limit?: string | null;
   /** Of `maxBody`. Null when it lifts the limit. */
   bytes?: number | null;
+}
+
+/** What `config.cache` of a `proxy` step is, when it has one. Times are in seconds. */
+export interface StepCache {
+  /**
+   * How long a response is fresh whose origin does not say, by its status. Empty without a `ttl`:
+   * such a response is not stored.
+   */
+  ttl: Record<string, number>;
+  /** 0 without one, as below. */
+  staleWhileRevalidate: number;
+  staleIfError: number;
+  /** Templates whose values the response depends on. */
+  by: string[];
+  /** The largest body stored, in bytes. */
+  maxObject: number;
+  /** Whether responses say `Cache-Status`. */
+  statusHeader: boolean;
 }
 
 export interface Pool {
@@ -406,6 +426,31 @@ export interface ProxyOutcome {
   candidates?: { origin: string; url: string; weight: number; share: number; state: "up" | "drained" | "ejected" | "failingProbe" }[];
   /** The origins tried, in order. */
   attempts?: { origin: string; refused: boolean }[];
+  /** Null at a step without `cache`. */
+  cache: CacheOutcome | null;
+  /** The {@link CacheOutcome.url} whose stored responses this request removes. */
+  invalidates: string | null;
+}
+
+/**
+ * What the response cache makes of a request that finds it empty, with an origin that answers a
+ * 200 and says nothing about how long it is fresh.
+ */
+export interface CacheOutcome {
+  /** How the access log names it. `bypass`: the cache does not handle such a request. */
+  result: "miss" | "bypass";
+  /** Stands for all that a request is looked up by. Null for a `bypass`. */
+  key: string | null;
+  /** Stands for the URL the origin gets, of which there may be responses under many keys. */
+  url: string | null;
+  /** Whether the response to this request is stored. */
+  stored: boolean;
+  /** Why the request is passed by, or why its response is not stored. */
+  reason: string | null;
+  /** Whether a response that is stored under its key, on the word of `ttl`, answers it. */
+  answered: boolean;
+  /** Seconds a stored response is fresh, and serves for after that. Null when none is stored. */
+  fresh: { ttl: number; staleWhileRevalidate: number; staleIfError: number } | null;
 }
 
 /** What `upstreamer check` makes of a config, and the map of one it accepts. */

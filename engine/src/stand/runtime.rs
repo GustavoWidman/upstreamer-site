@@ -1,5 +1,6 @@
 //! One core that serves one request at a moment the visitor picks.
 
+use crate::cache::CoreCache;
 use crate::limit::Limiters;
 use crate::metrics::Counters;
 use crate::plan::{OriginId, Plan};
@@ -21,6 +22,18 @@ pub(crate) struct Core {
     pub down: Vec<OriginId>,
 }
 
+impl Core {
+    /// What a task takes that outlives the request it came from. None starts here: see
+    /// `Background`.
+    pub fn shared(&self) -> Rc<Core> {
+        unreachable!("nothing runs in the background")
+    }
+
+    pub fn snapshot(&self) -> Rc<CoreSnapshot> {
+        unreachable!("nothing runs in the background")
+    }
+}
+
 pub(crate) struct Clock {
     pub unix: Cell<i64>,
     pub mono: Cell<u32>,
@@ -30,6 +43,7 @@ pub(crate) struct CoreSnapshot {
     pub plan: Rc<Plan>,
     pub limits: Arc<Limiters>,
     pub upstreams: Arc<Upstreams>,
+    pub cache: Option<Rc<CoreCache>>,
     pub metrics: Option<Counters>,
 }
 

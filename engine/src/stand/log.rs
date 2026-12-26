@@ -9,4 +9,5 @@ macro_rules! discard {
 }
 
 pub(crate) use discard as debug;
+pub(crate) use discard as error;
 pub(crate) use discard as warning;

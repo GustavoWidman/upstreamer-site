@@ -1,17 +1,19 @@
 //! One request through the pipeline: which listener and site take it, what each step does, and
 //! what comes out.
 
+use super::cache;
 use super::map::{discovery, kind_name, listener_id, origin_id, policy, pool_id, size, url};
-use super::named::site_id;
+use super::named::{self, site_id};
 use super::tape::{self, Forward, Phase, lossy, pairs};
+use crate::cache::{Cache, CoreCache};
 use crate::discover::{Found, SourceKey, SourceState};
 use crate::exchange::{ConnInfo, Exchange, Proto, Scheme};
 use crate::limit::Limiters;
 use crate::msg::{Known, Status};
 use crate::pipeline::{self, Response};
 use crate::plan::{
-    BalancePlan, KubePort, ListenerKind, ListenerSpec, MembersPlan, OriginId, Plan, PoolId,
-    SourceSpec, Target,
+    Action, BalancePlan, KubePort, ListenerKind, ListenerSpec, MembersPlan, OriginId, Plan, PoolId,
+    SourceSpec, Target, Terminal,
 };
 use crate::play::json;
 use crate::proto::Intake;
@@ -256,6 +258,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
         }
     };
 
+    let has_body = !body.replayable();
     let upstreams = upstreams(&plan);
     let (down, notes) = down(&plan, &upstreams, request);
     let core = Core {
@@ -271,6 +274,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
     };
     let snap = CoreSnapshot {
         limits: Limiters::carry(&plan, None),
+        cache: Cache::carry(&plan, None).map(|cache| Rc::new(CoreCache::new(cache))),
         metrics: plan.metrics.then_some(Counters),
         plan: Rc::new(plan),
         upstreams,
@@ -291,6 +295,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
         plan,
         upstreams: &snap.upstreams,
         ex: &ex,
+        has_body,
         response: &response,
     };
     let Some(site) = ex.site.map(|id| usize::from(id.0)) else {
@@ -488,6 +493,7 @@ struct View<'a> {
     plan: &'a Plan,
     upstreams: &'a Upstreams,
     ex: &'a Exchange,
+    has_body: bool,
     response: &'a Response,
 }
 
@@ -515,6 +521,7 @@ impl View<'_> {
                 }
                 if did["with"] == "proxy" {
                     self.proxied(phase.forward.as_ref(), &mut outcome);
+                    self.cached(phase.cached.as_ref(), &mut outcome);
                 }
                 outcome
             }
@@ -528,6 +535,23 @@ impl View<'_> {
             _ => Value::Null,
         };
         (phase.events, outcome)
+    }
+
+    /// What the response cache makes of the request, at a step that has one, and what the
+    /// request removes from it.
+    fn cached(&self, cached: Option<&tape::Cached>, outcome: &mut Value) {
+        let steps = named::steps(self.plan);
+        let step = outcome["step"].as_str().and_then(|step| steps.get(step));
+        outcome["cache"] = match step.map(|step| &step.action) {
+            Some(Action::Answer(Terminal::Cached(plan), _)) => plan.cache.as_ref().map(|rules| {
+                let answered = outcome["failed"].is_null();
+                cache::outcome(rules, self.ex, self.has_body, cached, answered)
+            }),
+            _ => None,
+        }
+        .into();
+        let url = cached.and_then(|cached| cached.invalidates);
+        outcome["invalidates"] = url.map(cache::hex).into();
     }
 
     fn proxied(&self, forward: Option<&Forward>, outcome: &mut Value) {

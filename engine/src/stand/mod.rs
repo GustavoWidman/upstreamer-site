@@ -2,6 +2,7 @@
 //! counters. Each has the names and signatures upstreamer's modules use, and nothing else.
 
 pub(crate) mod acme;
+pub(crate) mod aws_lc_rs;
 pub(crate) mod body;
 pub(crate) mod catalog;
 pub(crate) mod interim;
@@ -10,3 +11,4 @@ pub(crate) mod metrics;
 pub(crate) mod observe;
 pub(crate) mod pool;
 pub(crate) mod runtime;
+pub(crate) mod store;

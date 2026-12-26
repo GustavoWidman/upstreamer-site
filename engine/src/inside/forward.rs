@@ -2,7 +2,7 @@
 //! refuse the connection when the visitor says they are down.
 
 use super::*;
-use crate::body::{Allowance, Body};
+use crate::body::{Allowance, Body, UpstreamBody};
 use crate::msg::ResponseHead;
 use crate::plan::{BalancePlan, ProxyPlan};
 use crate::play::tape;
@@ -53,7 +53,7 @@ pub(crate) async fn forward(
         }
         *resp = Response {
             head: ResponseHead::new(Status::OK),
-            body: Body::Unknown,
+            body: Body::Upstream(UpstreamBody::default()),
             upgrade: None,
             local: false,
         };

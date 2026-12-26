@@ -5,13 +5,13 @@ use super::named::{self, site_id};
 use super::positions::Positions;
 use super::sources::Includes;
 use crate::config::{self, Action, BalanceSpec, Format, Matcher, Member, Members, OneOrMany};
-use crate::config::{PortRef, ProxySpec};
+use crate::config::{PortRef, ProxySpec, cache::CacheSpec};
 use crate::msg::Status;
 use crate::plan::load::Checked;
 use crate::plan::{self, BalancePlan, KubePort, KubeSelect, ListenerKind, MembersPlan, Plan};
 use crate::plan::{SourceSpec, Target, Terminal};
 use crate::play::json;
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::rc::Rc;
@@ -53,6 +53,8 @@ struct Mapper<'a> {
     /// Per pool and origin: the steps that send requests to it.
     pool_steps: BTreeMap<u16, Vec<String>>,
     origin_steps: BTreeMap<u16, Vec<String>>,
+    /// The steps that answer from the response cache.
+    cached_steps: Vec<String>,
     /// The hash template of each hashing pool, as written.
     hash_keys: BTreeMap<u16, String>,
 }
@@ -78,6 +80,7 @@ pub(crate) fn map(
         limits: Vec::new(),
         pool_steps: BTreeMap::new(),
         origin_steps: BTreeMap::new(),
+        cached_steps: Vec::new(),
         hash_keys: BTreeMap::new(),
     };
     let mut sites: Vec<Value> = Vec::new();
@@ -100,6 +103,9 @@ pub(crate) fn map(
         "pools": mapper.pools(),
         "origins": mapper.origins(),
         "limits": mapper.limits,
+        "cache": plan.cache.map(|store| json!({
+            "size": store.size, "steps": mapper.cached_steps,
+        })),
         "metrics": plan.metrics,
         "trustedProxies": config.trusted_proxies.as_ref().map(|trust| json!({
             "from": &trust.from, "header": &trust.header,
@@ -455,7 +461,14 @@ impl Mapper<'_> {
     fn proxy(&mut self, spec: &ProxySpec, compiled: Option<&plan::Step>, place: &Place) -> Value {
         let (mut pool, mut origin) = (None, None);
         let mut config = Value::Null;
-        if let Some(plan::Action::Answer(Terminal::Proxy(proxy), _)) = compiled.map(|s| &s.action) {
+        let compiled = match compiled.map(|step| &step.action) {
+            Some(plan::Action::Answer(Terminal::Proxy(proxy), _)) => Some((proxy, None)),
+            Some(plan::Action::Answer(Terminal::Cached(cached), _)) => {
+                Some((&cached.proxy, cached.cache.as_ref()))
+            }
+            _ => None,
+        };
+        if let Some((proxy, cache)) = compiled {
             match proxy.to {
                 Target::Pool(id) => {
                     self.pool_steps
@@ -477,6 +490,9 @@ impl Mapper<'_> {
                     origin = Some(origin_id(id));
                 }
             }
+            if cache.is_some() {
+                self.cached_steps.push(place.id.clone());
+            }
             let headers = match spec {
                 ProxySpec::To(_) => Vec::new(),
                 ProxySpec::Full(full) => edits(&full.headers),
@@ -491,6 +507,7 @@ impl Mapper<'_> {
                     ProxySpec::To(_) => true,
                     ProxySpec::Full(full) => full.client_address_headers,
                 },
+                "cache": cache.map(|cache| cache_facts(cache, spec)),
             });
         }
         json!({
@@ -560,6 +577,30 @@ impl Mapper<'_> {
         })
         .collect()
     }
+}
+
+/// What a step's `cache` says, times in seconds.
+fn cache_facts(cache: &plan::CachePlan, spec: &ProxySpec) -> Value {
+    let by = match spec {
+        ProxySpec::Full(full) => match &full.cache {
+            Some(CacheSpec::On(settings)) => settings.by.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    let ttl: Map<String, Value> = cache
+        .ttl
+        .iter()
+        .map(|(status, seconds)| (status.to_string(), (*seconds).into()))
+        .collect();
+    json!({
+        "ttl": ttl,
+        "staleWhileRevalidate": cache.stale_while_revalidate,
+        "staleIfError": cache.stale_if_error,
+        "by": by,
+        "maxObject": cache.max_object,
+        "statusHeader": cache.status_header,
+    })
 }
 
 /// `http://host:port`, with an IPv6 host in brackets.
