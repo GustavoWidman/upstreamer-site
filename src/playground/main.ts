@@ -10,6 +10,7 @@ import type { Diagnostic, Report } from "./engine-types";
 import { fixFor } from "./fix";
 import { guide } from "./guide";
 import { formatOf } from "./highlight";
+import { cacheOf } from "./kinds";
 import { lineMap, onRows, type Row, rowAt, type Running, running, siteAt } from "./model";
 import { baseOf, candidates, fromVisitor, parseRequest, type Suggestion } from "./request";
 import { INTAKE, Shaft } from "./shaft";
@@ -27,7 +28,7 @@ import {
 } from "./store";
 import { type Condition, Traffic, working } from "./traffic";
 import { Walk } from "./walk";
-import { statusText } from "./words";
+import { noHits, statusText } from "./words";
 
 const $ = <E extends HTMLElement>(selector: string): E => {
   const found = document.querySelector<E>(selector);
@@ -485,6 +486,15 @@ function visit(n: number): void {
   draw();
 }
 
+/** What tells ways through a site apart. The cache has a key for each URL, which is none of it. */
+function wayOf({ site, passes, end }: Course): string {
+  const urls = new Set(["key", "url", "invalidates"]);
+  const steps = passes.map(({ step }) => step);
+  return JSON.stringify([site, steps, end], (name, value: unknown) =>
+    urls.has(name) ? undefined : value,
+  );
+}
+
 let suggesting = false;
 let again = false;
 
@@ -509,10 +519,10 @@ async function suggest(): Promise<void> {
       const seen = new Set<string>();
       const kept = tried.filter((one, n) => {
         const way = ways[n];
-        const same = JSON.stringify(way && [way.site, way.passes.map((p) => p.step), way.end]);
+        const same = way && wayOf(way);
         const status = way?.end.kind === "answer" ? way.end.answer.status : undefined;
         if (one.gets !== undefined && one.gets !== status) return false;
-        if (!way || seen.has(same) || tried.slice(0, n).some((other) => other.text === one.text)) {
+        if (!same || seen.has(same) || tried.slice(0, n).some((other) => other.text === one.text)) {
           return false;
         }
         seen.add(same);
@@ -693,6 +703,14 @@ function count(): void {
         meters ? perSecond(meters.ran.rate(time)) : "",
         refused ? `${perSecond(refused)} refused` : "",
       );
+      const cache = cacheOf(row.step.action);
+      const nothing = cache && !cache.ttl[200] && meters?.ran.rate(time);
+      const [hit, stale] = [meters?.hit.rate(time) ?? 0, meters?.stale.rate(time) ?? 0];
+      shaft.countKept(
+        row.key,
+        nothing ? noHits(cache) : hit ? `${perSecond(hit)} hit` : "",
+        stale ? `${perSecond(stale)} stale` : "",
+      );
     }
     for (const wheel of row.wheels) {
       const state = traffic.origin(wheel.origin);
@@ -737,7 +755,10 @@ function open(tab: Tab): void {
     mode = tab;
     page.dataset.mode = mode;
     if (mode === "request") {
-      for (const row of view()?.rows ?? []) shaft.count(row.key, "", "");
+      for (const { key } of view()?.rows ?? []) {
+        shaft.count(key, "", "");
+        shaft.countKept(key, "", "");
+      }
       if (!asking.text) fill();
       void send();
     } else {

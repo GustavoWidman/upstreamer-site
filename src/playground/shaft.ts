@@ -4,7 +4,7 @@
  */
 import type { Drawing, Layout, PartSlot, WheelSlot } from "./drawing";
 import { element, write } from "./elements";
-import { kindOf } from "./kinds";
+import { cacheOf, kindOf } from "./kinds";
 import type { Row, Running, SiteView, Wheel } from "./model";
 import { intake as bell } from "./solids";
 import { listenerText, matcherText, rowText } from "./words";
@@ -31,6 +31,8 @@ interface Shown {
   main: HTMLButtonElement;
   live: HTMLElement;
   why: HTMLElement;
+  /** What the cache of the step answers. */
+  kept: HTMLElement;
   row: Row;
   wheels: Map<string, Hung>;
 }
@@ -113,12 +115,16 @@ export class Shaft {
   private make(row: Row): Shown {
     const part = element("span", "part");
     const why = element("span", "why");
-    const main = element("button", "main", element("span", "name"), why);
+    const kept = element("span", "live");
+    // Under the words of the step, where the others have their numbers at the end of the row.
+    kept.style.cssText =
+      "column-gap: 1ch; min-height: 1.4em; text-align: left; white-space: normal";
+    const main = element("button", "main", element("span", "name"), why, kept);
     main.type = "button";
     const live = element("span", "live");
     const item = element("li", "row", part, main, live);
     item.dataset.key = row.key;
-    const shown: Shown = { item, part, main, live, why, row, wheels: new Map() };
+    const shown: Shown = { item, part, main, live, why, kept, row, wheels: new Map() };
     main.addEventListener("click", () => this.events.press(shown.row));
     this.shown.set(row.key, shown);
     return shown;
@@ -126,7 +132,9 @@ export class Shaft {
 
   private update(shown: Shown, row: Row): void {
     shown.row = row;
-    const { item, main, why } = shown;
+    const { item, main, why, kept } = shown;
+    kept.hidden = !cacheOf(row.step.action);
+    kept.style.display = kept.hidden ? "none" : "flex";
     const { name: called, label } = rowText(row);
     const codes = row.error?.statuses.join(", ") || "any error";
     item.style.setProperty("--depth", String(row.depth));
@@ -208,7 +216,7 @@ export class Shaft {
       // The axle of the wheels comes out of the part.
       const y = hung[0]?.y ?? middle(shown.part).y;
       pitch = Math.min(pitch, y - parts.at(-1)!.y);
-      const { shape } = kindOf(row.step.action.kind);
+      const { shape } = kindOf(row.step.action);
       parts.push({ key: row.key, shape, depth: row.depth, x, y });
     }
     const layout: Layout = {
@@ -264,6 +272,14 @@ export class Shaft {
     write(shown.why, shown.why.dataset.when ?? "");
     const html = refused ? `<span>${text}</span><em>${refused}</em>` : `<span>${text}</span>`;
     if (shown.live.innerHTML !== html) shown.live.innerHTML = html;
+  }
+
+  /** Says how many requests the cache of a step answers, and how many with stale responses. */
+  countKept(key: string, hit: string, stale: string): void {
+    const shown = this.shown.get(key);
+    if (!shown) return;
+    const html = `${hit && `<span>${hit}</span>`}${stale && `<em>${stale}</em>`}`;
+    if (shown.kept.innerHTML !== html) shown.kept.innerHTML = html;
   }
 
   countWheel(row: string, wheel: string, text: string, state: string): void {

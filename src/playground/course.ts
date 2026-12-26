@@ -4,6 +4,7 @@
  * trace cannot say, because it depends on other requests, is left open for the traffic model.
  */
 import type {
+  CacheOutcome,
   Format,
   Includes,
   Limit,
@@ -59,6 +60,10 @@ export type End =
       unreachable: Answer;
       /** The pool had no origin to pick. */
       nobody: Answer;
+      /** What the cache of the step makes of the request. Null without one. */
+      cache: CacheOutcome | null;
+      /** The {@link CacheOutcome.url} whose stored responses it removes. */
+      invalidates: string | null;
     };
 
 export interface Course {
@@ -164,7 +169,7 @@ export class Courses {
     const refused: Course["refused"] = {};
     const passes = ran(trace.events).map((event): Pass => {
       const { step, did } = event;
-      const { gate } = kindOf(this.steps.get(step)?.action.kind ?? "");
+      const { gate } = kindOf(this.steps.get(step)?.action);
       const stop =
         did &&
         gate?.(
@@ -198,6 +203,8 @@ export class Courses {
         preferred: outcome.policy === "hash" ? this.preferred(request) : [],
         unreachable: this.whenFailing(step, 502, request),
         nobody: this.whenFailing(step, 503, request),
+        cache: outcome.cache,
+        invalidates: outcome.invalidates,
       },
     };
   }

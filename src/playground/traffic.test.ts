@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { Balancer, sequence } from "./balance";
 import { Buckets } from "./bucket";
 import type { Course, End } from "./course";
-import type { Limit, Origin, Policy, Pool, Probe } from "./engine-types";
+import type { CacheOutcome, Limit, Origin, Policy, Pool, Probe } from "./engine-types";
 import { Traffic, type Rules } from "./traffic";
 
 /** A generator that gives the same numbers in every run. */
@@ -79,14 +79,18 @@ function course(over: Changes = {}): Course {
       preferred: [],
       unreachable: { status: 502, passes: [] },
       nobody: { status: 503, passes: [] },
+      cache: null,
+      invalidates: null,
       ...over.end,
     } as End,
   };
 }
 
+const NOTHING: Rules = { pools: [], origins: [], limits: [], cache: null };
+
 function traffic(rules: Partial<Rules>, seed?: number): Traffic {
   const made = new Traffic({ travel: () => 0.05, random: seeded(seed) });
-  made.load({ pools: [], origins: [], limits: [], ...rules });
+  made.load({ ...NOTHING, ...rules });
   return made;
 }
 
@@ -265,10 +269,10 @@ describe("the token bucket", () => {
   test("a reload keeps the buckets of a step that did not change", () => {
     const made = traffic({ limits: [limit("1/m", 1)] });
     run(made, limited, 10, 1);
-    made.load({ pools: [], origins: [], limits: [limit("1/m", 1)] });
+    made.load({ ...NOTHING, limits: [limit("1/m", 1)] });
     run(made, limited, 10, 1);
     expect(made.statuses.get(200)).toBe(1);
-    made.load({ pools: [], origins: [], limits: [limit("2/m", 1)] });
+    made.load({ ...NOTHING, limits: [limit("2/m", 1)] });
     run(made, limited, 10, 1);
     expect(made.statuses.get(200)).toBe(2);
   });
@@ -368,7 +372,7 @@ describe("retries and health", () => {
     made.put("a", "down");
     made.send(course());
     made.advance(0.12);
-    made.load({ origins: [{ ...origin("a"), id: "z" }], pools: [], limits: [] });
+    made.load({ ...NOTHING, origins: [{ ...origin("a"), id: "z" }] });
     expect(made.origin("z")!.condition).toBe("down");
     made.advance(5);
     expect(made.statuses).toEqual(new Map([[200, 1]]));
@@ -378,6 +382,132 @@ describe("retries and health", () => {
   test("nothing stays in flight", () => {
     const made = traffic({ origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })] });
     run(made, course(), 100, 3);
+    expect(made.flights.size).toBe(0);
+    expect([made.origin("a")!.busy, made.origin("b")!.busy]).toEqual([0, 0]);
+  });
+});
+
+describe("the response cache", () => {
+  const looksUp = (over: Partial<CacheOutcome> = {}): CacheOutcome => ({
+    result: "miss",
+    key: "page",
+    url: "url",
+    stored: true,
+    reason: null,
+    answered: true,
+    fresh: { ttl: 5, staleWhileRevalidate: 0, staleIfError: 0 },
+    ...over,
+  });
+  const cached = (over?: Partial<CacheOutcome>) => course({ end: { cache: looksUp(over) } });
+  const kept = (staleWhileRevalidate: number, staleIfError: number) =>
+    cached({ fresh: { ttl: 5, staleWhileRevalidate, staleIfError } });
+  const SIZE = { size: 1 << 28, steps: ["proxy"] };
+  const rules = { origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })], cache: SIZE };
+  const all = (made: Traffic) => asked(made, "a") + asked(made, "b");
+  const down = (made: Traffic) => {
+    made.put("a", "down");
+    made.put("b", "down");
+  };
+
+  test("one request fetches for all that wait, and the next ones are hits", () => {
+    const made = traffic(rules);
+    run(made, cached(), 50, 4);
+    expect(all(made)).toBe(1);
+    expect(made.statuses).toEqual(new Map([[200, 200]]));
+    expect(made.steps.get("proxy")!.hit.total).toBe(199);
+  });
+
+  test("once a response is stale, one request asks for the next one", () => {
+    const made = traffic(rules);
+    run(made, cached(), 50, 16);
+    expect(all(made)).toBe(3);
+  });
+
+  test("a stale response is served while one request asks again", () => {
+    const made = traffic(rules);
+    made.send(kept(10, 0));
+    made.advance(8);
+    const { arrivesAt } = made.send(kept(10, 0));
+    made.advance(8.12);
+    expect(arrivesAt).toBeCloseTo(8.05);
+    expect(made.statuses.get(200)).toBe(2);
+    expect(made.steps.get("proxy")!.stale.total).toBe(1);
+    made.advance(12);
+    expect(all(made)).toBe(2);
+    expect(made.statuses.get(200)).toBe(2);
+    made.send(kept(10, 0));
+    made.advance(12.5);
+    expect(all(made)).toBe(2);
+  });
+
+  test("answers for as long as the config says while every origin is down", () => {
+    const made = traffic(rules);
+    const page = kept(0, 60);
+    run(made, page, 10, 2);
+    down(made);
+    run(made, page, 10, 40);
+    expect([...made.statuses.keys()]).toEqual([200]);
+    made.advance(70);
+    run(made, page, 10, 1);
+    expect(made.statuses.get(502)).toBe(10);
+  });
+
+  test("without a stored response, a failure is everyone's", () => {
+    const made = traffic(rules);
+    down(made);
+    run(made, kept(10, 60), 20, 1);
+    expect(made.statuses).toEqual(new Map([[502, 20]]));
+  });
+
+  test("a request that `ttl` does not cover goes to the origin", () => {
+    const made = traffic(rules);
+    run(made, cached(), 10, 1);
+    run(made, cached({ stored: false, answered: false }), 10, 1);
+    expect(all(made)).toBe(11);
+  });
+
+  test("what the cache does not handle goes to the origin, and a change empties it", () => {
+    const made = traffic(rules);
+    run(made, cached(), 10, 1);
+    const post = course({
+      end: { cache: looksUp({ result: "bypass", key: null, url: null }), invalidates: "url" },
+    });
+    run(made, post, 10, 0.1);
+    expect(all(made)).toBe(2);
+    made.next = () => cached();
+    made.send(cached());
+    made.advance(made.now + 1);
+    expect(all(made)).toBe(3);
+  });
+
+  test("a response that was on its way when its page changed is not stored", () => {
+    const made = traffic(rules);
+    made.put("a", "slow");
+    made.send(cached());
+    made.advance(0.01);
+    made.send(course({ end: { invalidates: "url" } }));
+    made.advance(4);
+    expect([asked(made, "a"), asked(made, "b")]).toEqual([1, 1]);
+    made.send(cached());
+    made.advance(8);
+    expect(all(made)).toBe(3);
+  });
+
+  test("a reload keeps the responses of a store of the same size", () => {
+    const made = traffic(rules);
+    run(made, cached(), 10, 1);
+    made.load({ ...NOTHING, ...rules });
+    made.send(cached());
+    made.advance(made.now + 0.01);
+    expect(all(made)).toBe(1);
+  });
+
+  test("nothing stays in flight", () => {
+    const made = traffic(rules);
+    run(made, kept(2, 4), 60, 9);
+    down(made);
+    run(made, kept(2, 4), 60, 9);
+    made.advance(made.now + 10);
     expect(made.flights.size).toBe(0);
     expect([made.origin("a")!.busy, made.origin("b")!.busy]).toEqual([0, 0]);
   });

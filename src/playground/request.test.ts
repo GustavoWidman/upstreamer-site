@@ -112,6 +112,19 @@ routes = [
     for (const { text, request } of large) expect(parse(text)).toMatchObject(request);
   });
 
+  test("add a cookie where a cache does not cover one", () => {
+    const { sites, map } = run(`version = 1
+[[sites]]
+name = "a"
+hosts = ["a.example"]
+routes = [
+  { when.path = "/x/*", proxy = { to = "http://10.0.0.1:1", cache = { ttl = "5s" } } },
+  { proxy = "http://10.0.0.1:1" },
+]`);
+    const quiet = candidates(sites[0]!, map).filter((one) => one.quiet);
+    expect(quiet.map(({ label }) => label)).toEqual(["/x/1 + Cookie"]);
+  });
+
   test("each visitor has an address and a cookie of their own", () => {
     const { sites, map } = run(TEXT);
     const one = candidates(sites[0]!, map)[3]!;

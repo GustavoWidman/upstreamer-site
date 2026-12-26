@@ -49,7 +49,35 @@ const outletSolid = (): Solid =>
     turned(upright(rod(0.24, 1.02, 0.9, 0.02, 24)), -Math.PI / 2),
   );
 
-/** The same, with the way out on the other side: the client is sent elsewhere. */
+/** A domed vessel with a bolted waist and the same way out: it feeds the line from what it holds. */
+const vesselSolid = (): Solid =>
+  join(
+    lathe(
+      [
+        [0.16, 0.52],
+        [0.3, 0.52],
+        [0.32, 0.5],
+        ...arc(0.42, 0.12, 0.32, 90, 0, 10),
+        [0.74, 0.07],
+        [0.88, 0.07],
+        [0.9, 0.05],
+        [0.9, -0.05],
+        [0.88, -0.07],
+        [0.74, -0.07],
+        ...arc(0.42, -0.12, 0.32, 0, -90, 10),
+        [0.32, -0.5],
+        [0.3, -0.52],
+        [0.16, -0.52],
+        [0.16, 0.52],
+      ],
+      { crease: 40 },
+    ),
+    around(rod(0.045, 0.11, 0.07, 0.01, 6), 12, 0.82),
+    turned(upright(rod(0.17, 1.06, 0.6, 0.02, 24)), -Math.PI / 2),
+    turned(upright(rod(0.24, 1.08, 0.96, 0.02, 24)), -Math.PI / 2),
+  );
+
+/** The same as the first, with the way out on the other side: the client is sent elsewhere. */
 const awaySolid = (): Solid => turned(outletSolid(), Math.PI);
 
 /** A collar with set screws: something is written on the request or the response. */
@@ -132,6 +160,7 @@ export const limit = shape(machine.limit);
 export const throat = shape(() => machine.throat(0.27), true, 0.92);
 export const frame = shape(frameSolid);
 export const outlet = shape(outletSolid, false);
+export const vessel = shape(vesselSolid, false);
 export const files = shape(machine.files);
 export const plate = shape(plateSolid);
 export const turnedAway = shape(awaySolid, false);

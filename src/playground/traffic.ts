@@ -1,13 +1,15 @@
 /**
  * Traffic through a config: many requests at once, each on the course the engine gave for it.
  * This model adds what the engine leaves open because it depends on other requests: which origin
- * is picked, buckets that run empty, retries, ejections and probes. It is one worker, its clock
- * is the page's, and the origins are made up: they answer 200 after a while, or refuse.
+ * is picked, buckets that run empty, retries, ejections, probes and what the cache holds. It is
+ * one worker, its clock is the page's, and the origins are made up: they answer 200 after a while,
+ * or refuse.
  */
 import { Balancer } from "./balance";
 import { Buckets } from "./bucket";
+import { type Fill, type Lookup, Store } from "./cache";
 import type { Answer, Course } from "./course";
-import type { Limit, Origin, Pool } from "./engine-types";
+import type { ConfigMap, Limit, Origin, Pool } from "./engine-types";
 import { Health } from "./health";
 import { Meter } from "./meter";
 
@@ -23,7 +25,11 @@ export interface Rules {
   pools: Pool[];
   origins: Origin[];
   limits: Limit[];
+  cache: ConfigMap["cache"];
 }
+
+/** The most seconds a request waits for the response that another one fetches. */
+const FOLLOWS = 5;
 
 /** Seconds an origin takes to answer, and the part of it that varies. */
 const ANSWERS_IN = { up: 0.3, slow: 1.5 } as const;
@@ -48,6 +54,9 @@ export class OriginState {
 export interface StepMeters {
   ran: Meter;
   refused: Meter;
+  /** Answered from the cache, with a fresh response and with a stale one. */
+  hit: Meter;
+  stale: Meter;
 }
 
 interface PoolState {
@@ -60,6 +69,7 @@ interface Plan {
   origins: Map<string, OriginState>;
   pools: Map<string, PoolState>;
   buckets: Map<string, { identity: string; buckets: Buckets }>;
+  store: Store<Ride> | null;
 }
 
 export interface Flight {
@@ -79,8 +89,14 @@ interface Ride extends Flight {
   /** How many of the course's passes are behind it. */
   passed: number;
   tried: string[];
-  /** The steps of an error route still ahead of the answer. */
+  /** The steps still ahead of the answer: a cached step, or those of an error route. */
   ahead: string[];
+  /** The response it fetches for the cache. */
+  fill: Fill<Ride> | undefined;
+  /** The one it waits for, which another request fetches. */
+  waits: Fill<Ride> | undefined;
+  /** Sent by a cached step itself, so its answer goes no further than that. */
+  background: boolean;
 }
 
 export interface Surroundings {
@@ -97,7 +113,12 @@ export class Traffic {
   readonly statuses = new Map<number, number>();
   readonly steps = new Map<string, StepMeters>();
   private readonly rides = new Set<Ride>();
-  private plan: Plan = { origins: new Map(), pools: new Map(), buckets: new Map() };
+  private plan: Plan = {
+    origins: new Map(),
+    pools: new Map(),
+    buckets: new Map(),
+    store: null,
+  };
   private clock = 0;
   private due = 0;
   private count = 0;
@@ -122,10 +143,11 @@ export class Traffic {
   }
 
   /**
-   * Takes requests under new rules from here on. As in a reload, an origin keeps its health, and
-   * a `limit` step that did not change keeps its buckets.
+   * Takes requests under new rules from here on. As in a reload, an origin keeps its health, a
+   * `limit` step that did not change keeps its buckets, and a store of the same size its
+   * responses. A key is of one step as it is written, so a step that changed finds none of them.
    */
-  load({ origins, pools, limits }: Rules): void {
+  load({ origins, pools, limits, cache }: Rules): void {
     const { plan } = this;
     const known = new Map([...plan.origins.values()].map((state) => [state.facts.url, state]));
     const carried = [...plan.buckets.values()];
@@ -150,6 +172,7 @@ export class Traffic {
           return [limit.id, { identity, buckets }];
         }),
       ),
+      store: cache && (plan.store?.size === cache.size ? plan.store : new Store<Ride>(cache.size)),
     };
   }
 
@@ -182,21 +205,29 @@ export class Traffic {
   }
 
   send(course: Course): Flight {
+    const ride = this.start(course, this.plan, CLIENT);
+    this.goOn(ride);
+    return ride;
+  }
+
+  private start(course: Course, plan: Plan, from: string): Ride {
     const ride: Ride = {
       id: (this.count += 1),
       course,
-      plan: this.plan,
-      from: CLIENT,
-      to: CLIENT,
+      plan,
+      from,
+      to: from,
       leftAt: this.clock,
       arrivesAt: this.clock,
       status: undefined,
       passed: 0,
       tried: [],
       ahead: [],
+      fill: undefined,
+      waits: undefined,
+      background: false,
     };
     this.rides.add(ride);
-    this.goOn(ride);
     return ride;
   }
 
@@ -211,9 +242,12 @@ export class Traffic {
     }
   }
 
-  /** Forgets every request and count. Origins keep their state. */
+  /** Forgets every request and count. Origins keep their state, and the cache its responses. */
   clear(): void {
-    for (const { plan } of this.rides) for (const state of plan.origins.values()) state.busy = 0;
+    for (const { plan } of this.rides) {
+      for (const state of plan.origins.values()) state.busy = 0;
+      plan.store?.drop();
+    }
     this.rides.clear();
     this.statuses.clear();
     this.steps.clear();
@@ -221,7 +255,10 @@ export class Traffic {
 
   private meters(step: string): StepMeters {
     let meters = this.steps.get(step);
-    if (!meters) this.steps.set(step, (meters = { ran: new Meter(), refused: new Meter() }));
+    if (!meters) {
+      meters = { ran: new Meter(), refused: new Meter(), hit: new Meter(), stale: new Meter() };
+      this.steps.set(step, meters);
+    }
     return meters;
   }
 
@@ -243,6 +280,11 @@ export class Traffic {
     if (ride.status !== undefined) return ride.to === CLIENT ? this.done(ride) : this.goBack(ride);
     const origin = ride.plan.origins.get(ride.to);
     if (origin) return this.atOrigin(ride, origin);
+    if (ride.waits) {
+      ride.waits.waiting.delete(ride);
+      ride.waits = undefined;
+      return this.attempt(ride);
+    }
     const { course } = ride;
     const pass = course.passes[ride.passed];
     if (pass) {
@@ -252,7 +294,7 @@ export class Traffic {
     }
     if (course.end.kind === "proxy") {
       this.meters(course.end.step).ran.add(this.clock);
-      this.attempt(ride);
+      this.lookUp(ride);
     } else {
       this.answer(ride, course.end.answer);
     }
@@ -280,6 +322,75 @@ export class Traffic {
     return true;
   }
 
+  /** Answers from the cache, waits for a response that is on its way there, or asks an origin. */
+  private lookUp(ride: Ride): void {
+    const { plan } = ride;
+    const lookup = lookupOf(ride);
+    if (!plan.store || !lookup) return this.attempt(ride);
+    const standing = plan.store.standing(lookup, this.clock);
+    if (standing === "fresh") return this.serve(ride, "hit");
+    if (standing === "revalidate") {
+      if (!plan.store.filling(lookup.key)) this.revalidate(ride, plan.store.fill(lookup));
+      return this.serve(ride, "stale");
+    }
+    if (!lookup.stored) return this.attempt(ride);
+    const fill = plan.store.filling(lookup.key);
+    if (fill) {
+      fill.waiting.add(ride);
+      ride.waits = fill;
+      return this.move(ride, ride.to, FOLLOWS);
+    }
+    ride.fill = plan.store.fill(lookup);
+    this.attempt(ride);
+  }
+
+  /** Answers with a stored response, which a request that is past the step comes back to. */
+  private serve(ride: Ride, as: "hit" | "stale", passes: string[] = []): void {
+    if (ride.course.end.kind !== "proxy") return;
+    this.meters(ride.course.end.step)[as].add(this.clock);
+    this.answer(ride, { status: 200, passes });
+  }
+
+  /** Asks an origin again, for a response that is served meanwhile. */
+  private revalidate({ course, plan, to }: Ride, fill: Fill<Ride>): void {
+    const ride = this.start(course, plan, to);
+    ride.background = true;
+    ride.fill = fill;
+    this.attempt(ride);
+  }
+
+  /** The response a request fetched is at the step that stores it. */
+  private stored(ride: Ride): void {
+    const waited = ride.fill ? (ride.plan.store?.end(ride.fill, this.clock) ?? []) : [];
+    ride.fill = undefined;
+    for (const other of waited) {
+      other.waits = undefined;
+      this.lookUp(other);
+    }
+  }
+
+  /** The origins failed a request. A stored response may stand in for theirs. */
+  private fails(ride: Ride, failure: Answer): void {
+    const { plan, course } = ride;
+    if (course.end.kind !== "proxy") return;
+    const waited = ride.fill ? (plan.store?.end(ride.fill) ?? []) : [];
+    ride.fill = undefined;
+    const passes = atStep(ride) ? [] : [course.end.step];
+    if (ride.background) this.answer(ride, { status: failure.status, passes });
+    else if (this.stale(ride)) this.serve(ride, "stale", passes);
+    else this.answer(ride, failure);
+    for (const other of waited) {
+      other.waits = undefined;
+      if (this.stale(other)) this.serve(other, "stale");
+      else this.attempt(other);
+    }
+  }
+
+  private stale(ride: Ride): boolean {
+    const lookup = lookupOf(ride);
+    return Boolean(lookup && ride.plan.store?.standing(lookup, this.clock));
+  }
+
   private attempt(ride: Ride): void {
     const { end } = ride.course;
     if (end.kind !== "proxy") return;
@@ -300,7 +411,7 @@ export class Traffic {
       : (end.origin ?? undefined);
     const state = picked === undefined ? undefined : origins.get(picked);
     if (!picked || !state || (!pool && state.health.probeDown)) {
-      this.answer(ride, end.nobody);
+      this.fails(ride, end.nobody);
       return;
     }
     ride.tried.push(picked);
@@ -318,7 +429,10 @@ export class Traffic {
     }
     origin.busy -= 1;
     origin.health.answered(this.clock);
-    this.answer(ride, { status: 200, passes: [] });
+    const { end } = ride.course;
+    if (end.kind !== "proxy") return;
+    if (end.invalidates !== null) ride.plan.store?.invalidate(end.invalidates);
+    this.answer(ride, { status: 200, passes: [end.step] });
   }
 
   private failed(ride: Ride, origin: OriginState): void {
@@ -328,7 +442,7 @@ export class Traffic {
     origin.busy -= 1;
     origin.health.failed(this.clock, pool?.passive ?? null);
     if (course.replayable && tried.length <= (pool?.retries ?? 0)) this.attempt(ride);
-    else this.answer(ride, course.end.unreachable);
+    else this.fails(ride, course.end.unreachable);
   }
 
   private answer(ride: Ride, { status, passes }: Answer): void {
@@ -338,7 +452,9 @@ export class Traffic {
   }
 
   private goBack(ride: Ride): void {
-    this.move(ride, ride.ahead.shift() ?? CLIENT);
+    if (ride.fill && atStep(ride)) this.stored(ride);
+    if (ride.background && atStep(ride)) this.rides.delete(ride);
+    else this.move(ride, ride.ahead.shift() ?? CLIENT);
   }
 
   private done(ride: Ride): void {
@@ -347,7 +463,16 @@ export class Traffic {
   }
 }
 
-/** Whether a request is at an origin that works on it. */
+/** What the engine says of a request that the cache handles. */
+function lookupOf({ course: { end } }: Ride): Lookup | undefined {
+  if (end.kind !== "proxy" || !end.cache) return undefined;
+  const { key } = end.cache;
+  return key === null ? undefined : { ...end.cache, key };
+}
+
+const atStep = ({ to, course: { end } }: Ride): boolean => end.kind === "proxy" && to === end.step;
+
+/** Whether a request stands still: an origin works on it, or it waits for another one's answer. */
 export function working({ from, to, status }: Flight): boolean {
   return from === to && to !== CLIENT && status === undefined;
 }

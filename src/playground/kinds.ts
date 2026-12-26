@@ -3,7 +3,7 @@
  * docs and what it does to a request beside letting it on. A kind that has no row here is drawn as
  * a plain ring, and told in the engine's words.
  */
-import type { ActionKind, Did, Limit } from "./engine-types";
+import type { ActionKind, Did, Limit, StepAction, StepCache } from "./engine-types";
 import { type Page, PAGES } from "./pages";
 import {
   collar,
@@ -20,6 +20,7 @@ import {
   type Shape,
   throat,
   turnedAway,
+  vessel,
 } from "./solids";
 
 /** What may stop a request at a step that let the one before it on. */
@@ -35,7 +36,7 @@ export interface Kind {
   /** Its name on the page, where that is not the engine's name for it. */
   name?: string;
   /** Its label, from the engine's. */
-  label?(label: string): string;
+  label?(label: string, action: StepAction): string;
   /** What it did to a request, where its label does not say that already. */
   deed?(did: Did): string;
   gate?(did: Did, limit: Limit | undefined): Gate | undefined;
@@ -48,7 +49,33 @@ const rewritten = (did: Did): string => {
   return "to" in did && did.from !== did.to ? `→ ${did.to}` : "";
 };
 
-const KINDS: Record<ActionKind, Kind> = {
+/** Seconds in the largest unit that leaves no rest, as a config would have them. */
+export function time(seconds: number): string {
+  const units: [string, number][] = [
+    ["h", 3600],
+    ["m", 60],
+  ];
+  const [unit, size] = units.find(([, size]) => seconds && seconds % size === 0) ?? ["s", 1];
+  return `${seconds / size}${unit}`;
+}
+
+/** The `cache` of a proxy step. */
+export function cacheOf({ kind, config }: StepAction): StepCache | undefined {
+  if (kind !== "proxy" || typeof config !== "object" || !config || !("cache" in config)) {
+    return undefined;
+  }
+  return (config.cache as StepCache | null) ?? undefined;
+}
+
+/** Who says how long a cached step keeps an answer. */
+function kept(action: StepAction): string {
+  const [first] = Object.entries(cacheOf(action)?.ttl ?? {});
+  if (!first) return "by Cache-Control";
+  const [status, seconds] = first;
+  return `${status === "200" ? "" : `${status} `}kept ${time(seconds)}`;
+}
+
+const KINDS: Record<ActionKind | "cachedProxy", Kind> = {
   set: {
     shape: collar,
     page: PAGES.routes,
@@ -90,6 +117,13 @@ const KINDS: Record<ActionKind, Kind> = {
   },
   include: { shape: frame, page: PAGES.config },
   proxy: { shape: outlet, page: PAGES.proxy },
+  cachedProxy: {
+    shape: vessel,
+    page: PAGES.cache,
+    name: "cached proxy",
+    // The wheels name its origins, and pods have no names there.
+    label: (label, action) => kept(action) + (label.startsWith("kubernetes ") ? `, ${label}` : ""),
+  },
   files: { shape: files, page: PAGES.files },
   respond: { shape: plate, page: PAGES.routes },
   redirect: { shape: turnedAway, page: PAGES.routes, deed: sent },
@@ -107,5 +141,8 @@ const facts = (did: Did): string =>
 
 const UNKNOWN: Kind = { shape: plain, page: PAGES.config, deed: facts };
 
-export const kindOf = (kind: string): Kind =>
-  Object.hasOwn(KINDS, kind) ? KINDS[kind as ActionKind] : UNKNOWN;
+export function kindOf(action: StepAction | undefined): Kind {
+  if (!action) return UNKNOWN;
+  if (cacheOf(action)) return KINDS.cachedProxy;
+  return Object.hasOwn(KINDS, action.kind) ? KINDS[action.kind] : UNKNOWN;
+}

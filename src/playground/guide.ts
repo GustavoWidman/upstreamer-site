@@ -8,6 +8,7 @@ const KEYS: [RegExp, Page][] = [
   [/\b(tls|acme|hsts|http3)\b/, PAGES.https],
   [/\btrustedProxies\b/, PAGES.cdn],
   [/\baccessLog\b/, PAGES.observe],
+  [/\b(cache|ttl|staleWhileRevalidate|staleIfError|maxObject|statusHeader)\b/, PAGES.cache],
   [/\b(balance|retries|failStatuses|health|weight)\b/, PAGES.balance],
   [/\bkubernetes\b/, PAGES.kubernetes],
   [/\[\[?sites\.errors/, PAGES.errors],
@@ -15,8 +16,8 @@ const KEYS: [RegExp, Page][] = [
 
 function ofRow({ step, error, wheels }: Row): Page {
   if (wheels.some((wheel) => wheel.name.startsWith("pod "))) return PAGES.kubernetes;
-  if (wheels.length > 1) return PAGES.balance;
-  const { page } = kindOf(step.action.kind);
+  const { page } = kindOf(step.action);
+  if (wheels.length > 1 && page !== PAGES.cache) return PAGES.balance;
   return error && wheels.length === 0 ? PAGES.errors : page;
 }
 

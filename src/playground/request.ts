@@ -3,6 +3,7 @@
  * what a config looks at.
  */
 import type { ConfigMap, Matcher, Site, TraceRequest } from "./engine-types";
+import { cacheOf } from "./kinds";
 import type { Row, SiteView } from "./model";
 
 /** Addresses kept for documentation, which belong to nobody. */
@@ -248,6 +249,12 @@ export function candidates({ site, rows }: SiteView, map: ConfigMap): Suggestion
     // Where the limit is for every path, the request goes to a step that reads its body.
     const to = wanted?.path === undefined ? both(proxied, wanted) : wanted;
     made.push(over(bytes, base, to));
+  }
+  for (const { row, wanted } of steps) {
+    // The `ttl` of a cached step does not cover a request with a cookie.
+    if (!cacheOf(row.step.action) || wanted.headers.some(([name]) => name === "Cookie")) continue;
+    const headers: Wanted["headers"] = [...wanted.headers, ["Cookie", "sid=a1"]];
+    made.push({ ...suggestion(base, { ...wanted, headers }, visitorAddress(0)), quiet: true });
   }
   if (site.tls.kind !== "none" && site.tls.redirectHttp) {
     const plain = base.replace("https:", "http:");

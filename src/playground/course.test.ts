@@ -130,6 +130,27 @@ errors = [{ routes = [{ respond.body = "no" }] }]`;
     expect(course(text, {})!.replayable).toBe(true);
   });
 
+  test("says what the cache of its step makes of it", () => {
+    const text = `${SITE}routes = [{ proxy = { to = "http://10.0.0.1:1", cache = { ttl = "5s", staleIfError = "1h" } } }]`;
+    const end = (request: Partial<TraceRequest>) => {
+      const { end } = course(text, request)!;
+      if (end.kind !== "proxy") throw new Error(end.kind);
+      return end;
+    };
+    const { cache } = end({});
+    expect(cache).toMatchObject({ stored: true, answered: true });
+    expect(cache!.fresh).toEqual({ ttl: 5, staleWhileRevalidate: 0, staleIfError: 3600 });
+    expect(end({}).cache!.key).toBe(cache!.key);
+    expect(end({ url: "http://a.example/b" }).cache!.key).not.toBe(cache!.key);
+    expect(end({ headers: [["Cookie", "a=b"]] }).cache).toMatchObject({
+      stored: false,
+      answered: false,
+    });
+    const post = end({ method: "POST" });
+    expect(post.cache!.key).toBeNull();
+    expect(post.invalidates).toBe(cache!.url);
+  });
+
   test("a host no site serves has none", () => {
     const text = `${SITE}routes = [{ respond.body = "x" }]`;
     expect(course(text, { url: "http://b.example/" })).toBeUndefined();

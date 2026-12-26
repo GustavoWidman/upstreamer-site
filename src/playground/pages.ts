@@ -11,6 +11,7 @@ export const PAGES = {
   proxy: page("proxy", "proxy"),
   https: page("https", "https"),
   files: page("static files", "static-files"),
+  cache: page("caching", "caching"),
   balance: page("load balancing", "load-balancing"),
   limits: page("rate limits", "rate-limits"),
   body: page("body limits", "body-limits"),
