@@ -5,6 +5,7 @@ use super::cache;
 use super::map::{discovery, kind_name, listener_id, origin_id, policy, pool_id, size, url};
 use super::named::{self, site_id};
 use super::tape::{self, Forward, Phase, lossy, pairs};
+use crate::auth::logins::Remembered;
 use crate::cache::{Cache, CoreCache};
 use crate::discover::{Found, SourceKey, SourceState};
 use crate::exchange::{AuthResult, ConnInfo, Exchange, Proto, Scheme};
@@ -12,8 +13,8 @@ use crate::limit::Limiters;
 use crate::msg::{Known, Status};
 use crate::pipeline::{self, Response};
 use crate::plan::{
-    Action, BalancePlan, KubePort, ListenerKind, ListenerSpec, MembersPlan, OriginId, Plan, PoolId,
-    SourceSpec, Target, Terminal,
+    Action, BalancePlan, BasicPlan, Check, KubePort, ListenerKind, ListenerSpec, MembersPlan,
+    OriginId, Plan, PoolId, SourceSpec, Target, Terminal,
 };
 use crate::play::json;
 use crate::proto::Intake;
@@ -26,6 +27,7 @@ use crate::stand::pool::Pools;
 use crate::stand::runtime::Clock;
 use crate::upstream::health::hold_out;
 use crate::upstream::{Registry, Upstreams};
+use base64ct::{Base64, Encoding};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
@@ -58,8 +60,26 @@ struct Wire {
     down: Vec<String>,
     #[serde(default)]
     auth: BTreeMap<String, u16>,
+    #[serde(default)]
+    login: Login,
+    #[serde(default)]
+    user: Option<String>,
 }
 
+/// What the client answers when a `basicAuth` step asks for a login.
+#[derive(Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Login {
+    #[default]
+    Right,
+    Wrong,
+    None,
+}
+
+/// The password of every user in a trace. Nothing compares it with a hash.
+const PASSWORD: &str = "made-up";
+
+#[derive(Clone)]
 pub(crate) struct Request {
     method: String,
     https: bool,
@@ -77,6 +97,8 @@ pub(crate) struct Request {
     down: Vec<String>,
     /// The statuses that auth servers answer.
     auth: Vec<(String, Status)>,
+    login: Login,
+    user: Option<String>,
 }
 
 impl Request {
@@ -146,7 +168,25 @@ impl Request {
             now: wire.now,
             down: wire.down,
             auth,
+            login: wire.login,
+            user: wire.user,
         })
+    }
+
+    /// The request a browser sends next, once `step` has answered this one with a challenge and
+    /// the visitor has filled in the question. `None` when it had a login, or the visitor has
+    /// none to give.
+    fn logged_in(&self, step: &BasicPlan) -> Option<Request> {
+        if self.login == Login::None || self.names("authorization") {
+            return None;
+        }
+        let first = || step.users.first().map(|user| user.name.to_string());
+        let name = self.user.clone().or_else(first)?;
+        let login = Base64::encode_string(format!("{name}:{PASSWORD}").as_bytes());
+        let mut next = self.clone();
+        next.headers
+            .push(("authorization".to_owned(), format!("Basic {login}")));
+        Some(next)
     }
 
     fn scheme(&self) -> &'static str {
@@ -220,6 +260,10 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
     for limit in plan.limits.iter_mut() {
         limit.slots = limit.slots.min(8);
     }
+    traced(Rc::new(plan), map, request, now)
+}
+
+fn traced(plan: Rc<Plan>, map: &Value, request: &Request, now: i64) -> Value {
     let chosen = request
         .kind()
         .and_then(|kind| listener(&plan, request, kind));
@@ -279,7 +323,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
         limits: Limiters::carry(&plan, None),
         cache: Cache::carry(&plan, None, None).map(|cache| Rc::new(CoreCache::new(cache))),
         metrics: plan.metrics.then_some(Counters),
-        plan: Rc::new(plan),
+        plan,
         upstreams,
     });
     let core = Core {
@@ -293,6 +337,9 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
         },
         down,
         auth,
+        logins: RefCell::new(Remembered {
+            right: request.login == Login::Right,
+        }),
         snapshot: snap.clone(),
     };
     let mut response = Response::slot();
@@ -307,6 +354,9 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
     }
     let tape = tape::take();
     let plan = &*snap.plan;
+    if let Some(next) = challenged(plan, &tape.main).and_then(|step| request.logged_in(step)) {
+        return traced(snap.plan.clone(), map, &next, now);
+    }
     let view = View {
         plan,
         upstreams: &snap.upstreams,
@@ -367,6 +417,19 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
         "response": view.response(site),
         "notes": notes,
     })
+}
+
+/// The `basicAuth` step that refused the request.
+fn challenged<'p>(plan: &'p Plan, main: &Phase) -> Option<&'p BasicPlan> {
+    let last = main.events.last()?;
+    last["did"].get("refused")?;
+    match &named::steps(plan).get(last["step"].as_str()?)?.action {
+        Action::Auth(auth) => match &auth.check {
+            Check::Basic(step) => Some(step),
+            Check::Forward(_) => None,
+        },
+        _ => None,
+    }
 }
 
 /// A request that no site's steps ever saw.
@@ -493,7 +556,10 @@ fn told(plan: &Plan, request: &Request, notes: &mut Vec<String>) -> Vec<(OriginI
     let steps = named::steps(plan);
     let asked = |id: &OriginId| {
         steps.values().any(|step| match &step.action {
-            Action::Auth(auth) => auth.proxy.to == Target::Origin(*id),
+            Action::Auth(auth) => match &auth.check {
+                Check::Forward(plan) => plan.proxy.to == Target::Origin(*id),
+                Check::Basic(_) => false,
+            },
             _ => false,
         })
     };
@@ -565,7 +631,7 @@ impl View<'_> {
                 }
                 outcome
             }
-            // A limit, an auth server's refusal, a path that says too many things, or a rewrite
+            // A limit, a refusal of an auth step, a path that says too many things, or a rewrite
             // to something that is no path.
             Some((step, did)) if did.get("refused").is_some() => {
                 json!({ "kind": "refused", "step": step, "status": &did["refused"] })

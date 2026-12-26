@@ -1,4 +1,4 @@
-//! The files `include` steps name. A page has no disk, so there are only those it was given.
+//! The files a config names. A page has no disk, so there are only those it was given.
 
 use crate::plan::compile::Sources;
 use std::collections::BTreeMap;
@@ -24,5 +24,10 @@ impl Sources for Includes {
             Some(text) => Ok(text.as_bytes().to_vec()),
             None => Err(io::Error::other(ABSENT)),
         }
+    }
+
+    /// As `check` has none: it says so in a warning.
+    fn without_secrets(&self) -> bool {
+        true
     }
 }

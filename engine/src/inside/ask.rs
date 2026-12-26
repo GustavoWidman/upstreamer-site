@@ -1,9 +1,11 @@
-//! Child of `auth`: the auth server's end of a check. The visitor chooses its status, and what
+//! Child of `auth::forward`: the auth server's end of a check. The visitor chooses its status, and what
 //! else its answer holds is made up here.
 
 use super::*;
+use crate::auth::folded;
+use crate::msg::Status;
+use crate::plan::{Action, Check, ProxyPlan, Target};
 use crate::play::tape::{self, lossy};
-use crate::plan::{Action, ProxyPlan, Target};
 use std::io;
 
 /// Where a redirect sends the client to log in.
@@ -51,10 +53,13 @@ pub(crate) mod proxy {
 }
 
 /// The step that asks with `proxy`.
-fn step<'p>(snap: &'p CoreSnapshot, proxy: &ProxyPlan) -> &'p AuthPlan {
+fn step<'p>(snap: &'p CoreSnapshot, proxy: &ProxyPlan) -> &'p ForwardPlan {
     let steps = crate::play::steps(&snap.plan);
     let mut found = steps.values().filter_map(|step| match &step.action {
-        Action::Auth(auth) if std::ptr::eq(&auth.proxy, proxy) => Some(&**auth),
+        Action::Auth(auth) => match &auth.check {
+            Check::Forward(plan) if std::ptr::eq(&plan.proxy, proxy) => Some(plan),
+            _ => None,
+        },
         _ => None,
     });
     found.next().expect("a check belongs to a step of the plan")
@@ -62,7 +67,7 @@ fn step<'p>(snap: &'p CoreSnapshot, proxy: &ProxyPlan) -> &'p AuthPlan {
 
 /// An answer with this status, and with every field the step wants when it lets the request
 /// through.
-fn answer(step: &AuthPlan, status: Status) -> ResponseHead {
+fn answer(step: &ForwardPlan, status: Status) -> ResponseHead {
     let mut head = ResponseHead::new(status);
     match status.code() {
         200..=299 => {
@@ -95,7 +100,7 @@ fn made_up(name: &[u8]) -> &'static [u8] {
 }
 
 /// The fields a request goes on with, as `check` copies them.
-fn copied(step: &AuthPlan, answer: &ResponseHead) -> Vec<(String, Option<String>)> {
+fn copied(step: &ForwardPlan, answer: &ResponseHead) -> Vec<(String, Option<String>)> {
     let value = |copy: &crate::plan::CopyPlan| answer.fields.values(&copy.from).next().map(lossy);
     let copies = step.copies.iter();
     copies

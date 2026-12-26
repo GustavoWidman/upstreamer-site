@@ -1,5 +1,6 @@
 //! One core that serves one request at a moment the visitor picks.
 
+use crate::auth::logins::Remembered;
 use crate::cache::CoreCache;
 use crate::limit::Limiters;
 use crate::metrics::Counters;
@@ -23,6 +24,7 @@ pub(crate) struct Core {
     pub down: Vec<OriginId>,
     /// What auth servers answer, where that is not to let the request through.
     pub auth: Vec<(OriginId, Status)>,
+    pub logins: RefCell<Remembered>,
     pub snapshot: Rc<CoreSnapshot>,
 }
 

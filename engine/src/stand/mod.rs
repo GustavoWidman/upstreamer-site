@@ -8,6 +8,7 @@ pub(crate) mod catalog;
 pub(crate) mod descriptors;
 pub(crate) mod interim;
 pub(crate) mod log;
+pub(crate) mod logins;
 pub(crate) mod metrics;
 pub(crate) mod observe;
 pub(crate) mod pool;
