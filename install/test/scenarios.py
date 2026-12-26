@@ -275,6 +275,9 @@ def the_menu_can_be_left(box):
     box.play(("this installs", ESC)).ok("nothing was changed")
     box.play(("this installs", CTRL_C)).ended(130)
     nothing_left(box)
+    # the shell can miss a ctrl-c that ends the program it waits for
+    box.sh('mkdir "$1" && printf "#!/bin/sh\\nkill -INT \\$\\$\\n" >"$1/dd" && chmod +x "$1/dd"', f"{box.home}/reads")
+    box.play(path=f"{box.home}/reads:{box.path}").ended(130)
 
 
 @home
