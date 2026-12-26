@@ -127,16 +127,21 @@ const report = JSON.stringify(inspect(first, "toml", {})).replaceAll("<", "\\u00
           </button>
         </div>
         <div class="paths" data-for="request" role="group" aria-label="requests to try"></div>
-        <label class="from">
-          from{" "}
-          <input
-            value="203.0.113.7"
-            inputmode="decimal"
-            autocomplete="off"
-            spellcheck="false"
-            size="15"
-          />
-        </label>
+        <div class="who">
+          <label class="from">
+            from{" "}
+            <input
+              value="203.0.113.7"
+              inputmode="decimal"
+              autocomplete="off"
+              spellcheck="false"
+              size="15"
+            />
+          </label>
+          <label class="from login" hidden>
+            login <select></select>
+          </label>
+        </div>
         <div class="answer"></div>
       </div>
     </section>

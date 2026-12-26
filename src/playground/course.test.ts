@@ -29,6 +29,8 @@ function courses(text: string, over: Partial<Config> = {}): Courses {
 const course = (text: string, request: Partial<TraceRequest>, over?: Partial<Config>) =>
   courses(text, over).of({ url: "http://a.example/", client: CLIENT, ...request });
 
+/** Of `wonderland`. */
+const HASH = "$2y$04$lHu7JztbA9QsvP9v6rLnquMMxWZSeG3OZpVlMlTmLNw4xq2ltGi0q";
 const SITE = `version = 1
 [[sites]]
 name = "a"
@@ -154,6 +156,26 @@ errors = [
     const { answers } = course(text("errors"), {})!.passes[0]!.check!;
     expect(answers).toEqual({ 401: { status: 403, passes: [no] }, 302: away, 502: down });
     expect(course(text("pass"), { url: "http://a.example/open" })!.passes).toHaveLength(1);
+  });
+
+  test("logs in as a user, and ends where there is none to log in as", () => {
+    const text = `${SITE}routes = [
+  { when.path = "/a*", basicAuth.users = { ann = "HASH" } },
+  { when.path = "/ab", basicAuth.users = { bob = "HASH" } },
+  { proxy = "http://10.0.0.1:1" },
+]
+errors = [{ routes = [{ respond = { status = 403, body = "no" } }] }]`.replaceAll("HASH", HASH);
+    const [ann, bob] = ["/sites/0/routes/0", "/sites/0/routes/1"];
+    const through = course(text, { url: "http://a.example/a" })!;
+    expect(through.passes).toEqual([{ step: ann }]);
+    expect(through.end).toMatchObject({ kind: "proxy", origin: "origin/0" });
+    const out = course(text, { url: "http://a.example/ab" })!;
+    expect(out.passes).toEqual([{ step: ann }, { step: bob, refuses: true }]);
+    const answer = { status: 403, passes: ["/sites/0/errors/0/routes/0"] };
+    expect(out.end).toEqual({ kind: "answer", answer, unanswered: false });
+    const none = course(text, { url: "http://a.example/a", login: "none" })!;
+    expect(none.passes).toEqual([{ step: ann, refuses: true }]);
+    expect(none.end).toEqual(out.end);
   });
 
   test("ends before the first step where origins could read the path in too many ways", () => {

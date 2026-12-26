@@ -644,14 +644,31 @@
   min-height: 44px;
   color: var(--dim);
 }
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+}
 .from input {
   width: 16ch;
+}
+.from :is(input, select) {
   min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
   color: var(--ink);
   font: 500 16px/1 var(--mono);
+}
+.from select {
+  appearance: none;
+  max-width: 22ch;
+  field-sizing: content;
+  /* Safari underlines no menu, and cuts letters at the height of their line. */
+  background: linear-gradient(var(--edge), var(--edge)) 0 calc(50% + 12px) / 100% 1.5px no-repeat;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 .answer .status {
   display: flex;

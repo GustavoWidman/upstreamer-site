@@ -6,12 +6,21 @@ import { Editor, type Mark } from "./editor";
 import { answerOf } from "./answer";
 import { button, paragraph, write } from "./elements";
 import { ask } from "./engine";
-import type { Diagnostic, Report } from "./engine-types";
+import type { Diagnostic, Report, RequestTrace, TraceRequest } from "./engine-types";
 import { fixFor } from "./fix";
 import { guide } from "./guide";
 import { formatOf } from "./highlight";
-import { cacheOf } from "./kinds";
-import { lineMap, onRows, type Row, rowAt, type Running, running, siteAt } from "./model";
+import { cacheOf, usersOf } from "./kinds";
+import {
+  lineMap,
+  onRows,
+  type Row,
+  rowAt,
+  type Running,
+  running,
+  siteAt,
+  type SiteView,
+} from "./model";
 import { baseOf, candidates, fromVisitor, parseRequest, type Suggestion } from "./request";
 import { INTAKE, Shaft } from "./shaft";
 import { FIRST, STARTS } from "./starts";
@@ -487,6 +496,7 @@ function draw(): void {
     }),
   );
   shaft.render(now, shown);
+  logins(shown);
   void suggest();
   drawing.wake();
 }
@@ -622,6 +632,44 @@ function fill(
   chips();
 }
 
+const loginBox = $(".login");
+const loginMenu = $<HTMLSelectElement>(".login select");
+/** The login that the visitor chose. Without one, the engine sends that of the step's first user. */
+let login: Pick<TraceRequest, "login" | "user"> = {};
+
+/** Offers the users that the steps of a site know. */
+function logins({ rows }: SiteView): void {
+  const steps = rows.filter(({ step }) => step.action.kind === "basicAuth");
+  loginBox.hidden = steps.length === 0;
+  const users = new Set(steps.flatMap(({ step }) => usersOf(step.action)));
+  const option = (text: string, chosen: typeof login) => new Option(text, JSON.stringify(chosen));
+  loginMenu.replaceChildren(
+    ...[...users].map((user) => option(user, { user })),
+    option("wrong", { login: "wrong" }),
+    option("none", { login: "none" }),
+  );
+  if (!pick(login)) login = {};
+}
+
+/** Shows a login in the menu, if it is there. */
+function pick(chosen: typeof login): boolean {
+  const value = JSON.stringify(chosen);
+  const there = [...loginMenu.options].some((one) => one.value === value);
+  if (there) loginMenu.value = value;
+  return there;
+}
+
+/** Shows whose login the engine sent. */
+function sent({ events }: RequestTrace): void {
+  if (Object.keys(login).length > 0) return;
+  for (const { did } of events) if (did?.kind === "basicAuth" && did.user) pick({ user: did.user });
+}
+
+loginMenu.addEventListener("change", () => {
+  login = JSON.parse(loginMenu.value) as typeof login;
+  void send();
+});
+
 let sending = 0;
 
 /** Sends the request that is written, and follows it if `slowly`. */
@@ -641,6 +689,7 @@ async function send(slowly = true): Promise<void> {
         return says === 200 ? [] : [[url, says]];
       }),
     ),
+    ...login,
   };
   const text = { text: running.text, format: formatOf(running.text), includes };
   const trace = await ask("trace", text, request);
@@ -654,6 +703,7 @@ async function send(slowly = true): Promise<void> {
     site = other;
     draw();
   }
+  sent(trace);
   for (const { key } of view()!.rows) shaft.tell(key, slowly ? "ahead" : "", "");
   if (slowly) answer.replaceChildren();
   walk = new Walk(

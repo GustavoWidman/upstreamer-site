@@ -14,6 +14,7 @@ export const PAGES = {
   cache: page("caching", "caching"),
   balance: page("load balancing", "load-balancing"),
   auth: page("forward auth", "forward-auth"),
+  login: page("basic auth", "basic-auth"),
   limits: page("rate limits", "rate-limits"),
   body: page("body limits", "body-limits"),
   errors: page("errors", "errors"),
