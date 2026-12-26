@@ -73,7 +73,8 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 | `least_conn`, `ip_hash` | `proxy.balance = "leastRequests"`, `proxy.balance.hash = "{remote_host}"` |
 | `max_fails`, `fail_timeout` | `proxy.health.passive = { maxFails, cooldown }` |
 | `proxy_next_upstream` | `proxy.retries`, `proxy.failStatuses` |
-| `proxy_cache` | [`proxy.cache = true`](/docs/caching). It keeps responses in memory, not on disk |
+| `proxy_cache` | [`proxy.cache = true`](/docs/caching) |
+| `proxy_cache_path … max_size=10g` | [`cache.path = "…"`](/docs/caching#keep-it-on-disk), `cache.size = "10GiB"`. Without a path, the cache is in memory |
 | `proxy_cache_valid 200 1m` | `proxy.cache.ttl = { "200" = "1m" }` |
 | `proxy_cache_use_stale updating` | `proxy.cache.staleWhileRevalidate = "10m"` |
 | `proxy_cache_use_stale error timeout http_502` | `proxy.cache.staleIfError = "24h"` |

@@ -1,6 +1,6 @@
 ---
 title: Cache what your app answers
-summary: Answer from memory, ask your app once, and stay up while it is down.
+summary: Ask your app once, answer everyone, and stay up while it is down.
 ---
 
 Set `cache` on a `proxy` step:
@@ -11,7 +11,7 @@ proxy.to = "http://127.0.0.1:3000"
 proxy.cache = true
 ```
 
-Your app decides what is kept. upstreamer stores a response that says how long it is good for, as `Cache-Control: max-age=60` does, and answers from memory until that time is over. When many clients ask for a page that is not stored yet, one request goes to your app and the others wait for its answer.
+Your app decides what is kept. upstreamer stores a response that says how long it is good for, as `Cache-Control: max-age=60` does, and answers with it until that time is over. When many clients ask for a page that is not stored yet, one request goes to your app and the others wait for its answer.
 
 A response that does not say how long it is good for is not stored.
 
@@ -44,7 +44,7 @@ staleWhileRevalidate = "10m"
 staleIfError = "24h"
 ```
 
-For the first minute, the page comes from memory. After that it is stale:
+For the first minute, the page comes from the cache. After that it is stale:
 
 - For 10 minutes, a stale page is still sent at once, while one request asks your app for the next one. Nobody waits.
 - For 24 hours, a stale page is sent when your app cannot be reached or answers 500, 502, 503, or 504.
@@ -60,7 +60,7 @@ curl -si https://app.example.com/ | grep -i cache-status
 | you see | it means |
 |---|---|
 | `fwd=uri-miss; stored; ttl=60` | your app answered, and the answer is kept for 60 seconds |
-| `hit; ttl=42` | it came from memory and is good for 42 more seconds |
+| `hit; ttl=42` | it came from the cache and is good for 42 more seconds |
 | `fwd=uri-miss` | your app answered, and the answer is not kept |
 
 [The access log and the metrics](/docs/observe) have the same.
@@ -90,9 +90,9 @@ proxy.cache.by = ["{header.X-Theme}"]
 
 ## Remove a page
 
-A successful `POST`, `PUT`, `PATCH`, or `DELETE` to an address removes what is stored for it. No command removes a single page. To empty the whole cache, restart upstreamer.
+A successful `POST`, `PUT`, `PATCH`, or `DELETE` to an address removes what is stored for it. No command removes a single page. To empty the whole cache, restart upstreamer. One [on disk](#keep-it-on-disk) takes a step more.
 
-## Choose how much memory it takes
+## Choose its size
 
 ```toml
 cache.size = "512MiB"
@@ -106,8 +106,37 @@ proxy.to = "http://127.0.0.1:3000"
 proxy.cache = true
 ```
 
-All sites share this memory. Without it, the cache takes up to 256 MiB. When it is full, the oldest responses go first, except those that were used since they were stored.
+All sites share one cache. Without `size`, it takes up to 256 MiB of memory. When it is full, the oldest responses go first, except those that were used since they were stored.
 
-## What it does not do
+A reload keeps the cache. A restart or an upgrade starts with an empty one.
 
-The cache is in memory only, and each upstreamer has its own. A reload keeps it. A restart, and an upgrade, starts with an empty one. The reference has [every rule](/docs/config#response-cache).
+## Keep it on disk
+
+```toml
+cache.path = "/var/cache/upstreamer"
+cache.size = "10GiB"
+
+[[sites]]
+name = "app"
+hosts = ["app.example.com"]
+
+[[sites.routes]]
+proxy.to = "http://127.0.0.1:3000"
+proxy.cache = true
+```
+
+The cache can now be larger than your memory, and a restart or an upgrade keeps it. A crash or a power cut empties it.
+
+[The systemd unit](/docs/service) and [the NixOS module](/docs/nixos) make this directory for the service alone. Nobody else may write to it, because they could then choose what your visitors get.
+
+Each stored response still takes about a kilobyte of memory. The default of 64 MiB is enough for some 60,000 of them. `cache.memory` changes it.
+
+While upstreamer is stopped, it does not see what your app changes. To start with an empty cache:
+
+```sh
+sudo systemctl stop upstreamer
+sudo systemctl clean --what=cache upstreamer
+sudo systemctl start upstreamer
+```
+
+The reference has [every rule](/docs/config#response-cache).
