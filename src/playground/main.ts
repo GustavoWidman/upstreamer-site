@@ -1,6 +1,6 @@
 /** Puts the playground together: the file, the running config, the drawing and the requests. */
 import { copy, say } from "../scripts/copy";
-import type { Course } from "./course";
+import { type Course, VERDICTS } from "./course";
 import { Drawing, type Look, type Mover, type Show } from "./drawing";
 import { Editor, type Mark } from "./editor";
 import { answerOf } from "./answer";
@@ -26,7 +26,7 @@ import {
   opened,
   setAside,
 } from "./store";
-import { type Condition, Traffic, working } from "./traffic";
+import { type Condition, type Flight, Traffic, working } from "./traffic";
 import { Walk } from "./walk";
 import { noHits, statusText } from "./words";
 
@@ -105,21 +105,22 @@ function* movers(): Iterable<Mover> {
   const time = traffic.now;
   for (const flight of traffic.flights) {
     if (working(flight)) continue;
-    const { from, to, leftAt, arrivesAt, course, status } = flight;
+    const { from, to, leftAt, arrivesAt, status, verdict } = flight;
     const part = (time - leftAt) / (arrivesAt - leftAt || 1);
     yield {
-      from: placeOf(from, course),
-      to: placeOf(to, course),
+      from: placeOf(from, flight),
+      to: placeOf(to, flight),
       part,
-      answer: status !== undefined,
+      answer: status !== undefined || verdict !== undefined,
     };
   }
 }
 
 /** An origin is drawn at each step that sends to it. */
-function placeOf(place: string, { end }: Course): string {
-  if (end.kind !== "proxy" || !traffic.origin(place)) return place;
-  return wheels.get(`${end.step} ${place}`) ?? place;
+function placeOf(place: string, { asks, course: { end } }: Flight): string {
+  const step = asks ?? (end.kind === "proxy" ? end.step : undefined);
+  if (step === undefined || !traffic.origin(place)) return place;
+  return wheels.get(`${step} ${place}`) ?? place;
 }
 const wheels = new Map<string, string>();
 const origins = new Map<string, string>();
@@ -190,16 +191,29 @@ const shaft = new Shaft($(".machine"), list, drawing, {
     editor.light(linesOf(row), true);
     shaft.mark(row.key);
   },
-  turn({ origin }) {
-    const next = { up: "down", down: "slow", slow: "up" } as const;
-    const condition: Condition = next[traffic.origin(origin)?.condition ?? "up"];
-    traffic.put(origin, condition);
-    say(`${origin} is ${condition}`);
+  turn({ origin, auth }) {
+    if (auth) turnServer(origin);
+    else {
+      const next = { up: "down", down: "slow", slow: "up" } as const;
+      const condition: Condition = next[traffic.origin(origin)?.condition ?? "up"];
+      traffic.put(origin, condition);
+      say(`${origin} is ${condition}`);
+    }
     if (mode === "request") void send();
     count();
     drawing.wake();
   },
 });
+
+/** An auth server goes through its answers, and after the last of them it is down. */
+function turnServer(origin: string): void {
+  const state = traffic.origin(origin);
+  const next =
+    state?.condition === "down" ? VERDICTS[0] : VERDICTS[VERDICTS.indexOf(state?.says ?? 0) + 1];
+  traffic.put(origin, next === undefined ? "down" : "up");
+  if (next !== undefined) traffic.tell(origin, next);
+  say(next === undefined ? `${origin} is down` : `${origin} answers ${next}`);
+}
 
 /** The lines of a row in the file as it is written now. */
 function linesOf({ step }: Row): number[] {
@@ -621,6 +635,12 @@ async function send(slowly = true): Promise<void> {
     down: running.map.origins
       .filter((one) => traffic.origin(one.url)?.condition === "down")
       .map((one) => one.url),
+    auth: Object.fromEntries(
+      running.map.origins.flatMap(({ url }) => {
+        const says = traffic.origin(url)?.says ?? 200;
+        return says === 200 ? [] : [[url, says]];
+      }),
+    ),
   };
   const text = { text: running.text, format: formatOf(running.text), includes };
   const trace = await ask("trace", text, request);
@@ -689,39 +709,50 @@ crowdButton.addEventListener("click", () => {
 const perSecond = (rate: number): string =>
   rate === 0 ? "" : `${rate < 10 ? rate.toFixed(1).replace(/\.0$/, "") : Math.round(rate)}/s`;
 
+function countStep({ key, step }: Row, time: number): void {
+  const meters = traffic.steps.get(key);
+  const [ran, refused] = [meters?.ran.rate(time) ?? 0, meters?.refused.rate(time) ?? 0];
+  if (step.action.kind === "forwardAuth") {
+    // Its wheel says what happens to all of them.
+    const some = ran > 0 && refused > 0;
+    shaft.count(key, some ? "" : perSecond(ran + refused), "");
+    shaft.countKept(
+      key,
+      some ? `${perSecond(ran)} in` : "",
+      some ? `${perSecond(refused)} turned away` : "",
+    );
+    return;
+  }
+  shaft.count(key, perSecond(ran), refused ? `${perSecond(refused)} refused` : "");
+  const cache = cacheOf(step.action);
+  const [hit, stale] = [meters?.hit.rate(time) ?? 0, meters?.stale.rate(time) ?? 0];
+  shaft.countKept(
+    key,
+    cache && !cache.ttl[200] && ran ? noHits(cache) : hit ? `${perSecond(hit)} hit` : "",
+    stale ? `${perSecond(stale)} stale` : "",
+  );
+}
+
 /** Writes the numbers of the moment into the rows. */
 function count(): void {
   const shown = view();
   if (!shown) return;
   const time = traffic.now;
   for (const row of shown.rows) {
-    if (mode === "traffic") {
-      const meters = traffic.steps.get(row.key);
-      const refused = meters?.refused.rate(time) ?? 0;
-      shaft.count(
-        row.key,
-        meters ? perSecond(meters.ran.rate(time)) : "",
-        refused ? `${perSecond(refused)} refused` : "",
-      );
-      const cache = cacheOf(row.step.action);
-      const nothing = cache && !cache.ttl[200] && meters?.ran.rate(time);
-      const [hit, stale] = [meters?.hit.rate(time) ?? 0, meters?.stale.rate(time) ?? 0];
-      shaft.countKept(
-        row.key,
-        nothing ? noHits(cache) : hit ? `${perSecond(hit)} hit` : "",
-        stale ? `${perSecond(stale)} stale` : "",
-      );
-    }
+    if (mode === "traffic") countStep(row, time);
     for (const wheel of row.wheels) {
       const state = traffic.origin(wheel.origin);
       if (!state) continue;
       const { health, condition } = state;
       const left = Math.ceil(health.ejectedUntil - time);
       const rate = mode === "traffic" ? perSecond(state.asked.rate(time)) : "";
+      const says = wheel.auth && condition !== "down" && state.says !== 200 ? state.says : null;
       let text = condition === "up" ? rate : condition === "slow" ? `slow ${rate}` : "down";
+      if (says !== null) text = `${says} ${rate}`;
       if (health.probeDown) text = "out";
       else if (left > 0) text = `out ${left}s`;
-      shaft.countWheel(row.key, wheel.key, text, condition);
+      const standing = says === null ? condition : `answers ${says}`;
+      shaft.countWheel(row.key, wheel.key, text, standing);
     }
   }
   const statuses = [...traffic.statuses].sort(([a], [b]) => a - b);

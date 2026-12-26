@@ -27,6 +27,8 @@ export interface Wheel {
   origin: string;
   name: string;
   weight: number;
+  /** Whether it is asked about requests, and does not get them. */
+  auth: boolean;
 }
 
 export interface SiteView {
@@ -99,7 +101,8 @@ function wheelsOf(
   return members.flatMap(({ origin, weight }) => {
     const facts = map.origins.find((one) => one.id === origin);
     if (!facts) return [];
-    return { origin, weight, name: facts.port === 0 ? facts.host : nameOf(facts.url) };
+    const auth = step.action.kind === "forwardAuth";
+    return { origin, weight, auth, name: facts.port === 0 ? facts.host : nameOf(facts.url) };
   });
 }
 
@@ -187,13 +190,19 @@ export function onRows({ rows, urls, map }: Running, course: Course): Course {
   const key = (step: string): string => rows.get(step)?.key ?? step;
   const url = (origin: string): string => urls.get(origin) ?? origin;
   const answer = ({ status, passes }: Answer): Answer => ({ status, passes: passes.map(key) });
+  const answers = (all: Record<string, Answer>, name: (key: string) => string) =>
+    Object.fromEntries(Object.entries(all).map(([key, one]) => [name(key), answer(one)]));
   const { end } = course;
   return {
     ...course,
-    passes: course.passes.map((pass) => ({ ...pass, step: key(pass.step) })),
-    refused: Object.fromEntries(
-      Object.entries(course.refused).map(([step, refusal]) => [key(step), answer(refusal)]),
-    ),
+    passes: course.passes.map(({ step, check, ...pass }) => ({
+      ...pass,
+      step: key(step),
+      ...(check && {
+        check: { origin: url(check.origin), answers: answers(check.answers, String) },
+      }),
+    })),
+    refused: answers(course.refused, key),
     end:
       end.kind === "answer"
         ? { ...end, answer: answer(end.answer) }

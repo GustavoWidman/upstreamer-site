@@ -35,8 +35,21 @@ export interface Answer {
   passes: string[];
 }
 
+/** What auth servers here answer: the request may go on, or one of two ways to say no. */
+export const VERDICTS = [200, 401, 302];
+/** What a client gets for a check that the server does not answer. */
+export const UNANSWERED = 502;
+
+/** An auth server that decides whether the request goes on. */
+export interface Asking {
+  origin: string;
+  /** What the client gets when it does not, by the status that the check came to. */
+  answers: Record<number, Answer>;
+}
+
 export interface Pass {
   step: string;
+  check?: Asking;
   /** The bucket it takes a token from, where the step has one and the request a key for it. */
   bucket?: { limit: string; key: string };
 }
@@ -148,6 +161,20 @@ export class Courses {
     return trace.ok ? answerOf(trace, status) : bare;
   }
 
+  /** What the client gets when `step` asks an auth server that answers something else. */
+  private whenAsked(step: string, origin: string, request: TraceRequest): Asking {
+    const answer = (status: number, change: Partial<TraceRequest>): [number, Answer] => {
+      const trace = this.trace({ ...request, ...change });
+      const ended = trace && ran(trace.events).at(-1)?.step === step;
+      return [status, ended ? answerOf(trace, status) : { status, passes: [] }];
+    };
+    const denied = VERDICTS.slice(1).map((status) =>
+      answer(status, { auth: { [origin]: status } }),
+    );
+    const answers = Object.fromEntries([...denied, answer(UNANSWERED, { down: [origin] })]);
+    return { origin, answers };
+  }
+
   /** The origins a hashed key goes to, as each one before is taken away. */
   private preferred(request: TraceRequest): string[] {
     const order: string[] = [];
@@ -169,6 +196,9 @@ export class Courses {
     const refused: Course["refused"] = {};
     const passes = ran(trace.events).map((event): Pass => {
       const { step, did } = event;
+      if (did?.kind === "forwardAuth") {
+        return { step, check: this.whenAsked(step, did.origin, request) };
+      }
       const { gate } = kindOf(this.steps.get(step)?.action);
       const stop =
         did &&

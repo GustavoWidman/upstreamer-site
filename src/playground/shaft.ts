@@ -31,7 +31,7 @@ interface Shown {
   main: HTMLButtonElement;
   live: HTMLElement;
   why: HTMLElement;
-  /** What the cache of the step answers. */
+  /** What the cache of the step answers, or how its auth server decides. */
   kept: HTMLElement;
   row: Row;
   wheels: Map<string, Hung>;
@@ -130,7 +130,7 @@ export class Shaft {
   private update(shown: Shown, row: Row): void {
     shown.row = row;
     const { item, main, why, kept } = shown;
-    kept.hidden = !cacheOf(row.step.action);
+    kept.hidden = !cacheOf(row.step.action) && row.step.action.kind !== "forwardAuth";
     const { name: called, label } = rowText(row);
     const codes = row.error?.statuses.join(", ") || "any error";
     item.style.setProperty("--depth", String(row.depth));
@@ -270,7 +270,7 @@ export class Shaft {
     if (shown.live.innerHTML !== html) shown.live.innerHTML = html;
   }
 
-  /** Says how many requests the cache of a step answers, and how many with stale responses. */
+  /** Says a second line of numbers under the words of a step, the second of them in coral. */
   countKept(key: string, hit: string, stale: string): void {
     const shown = this.shown.get(key);
     if (!shown) return;

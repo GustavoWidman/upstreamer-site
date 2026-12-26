@@ -130,6 +130,43 @@ errors = [{ routes = [{ respond.body = "no" }] }]`;
     expect(course(text, {})!.replayable).toBe(true);
   });
 
+  test("knows what a client gets for each answer of an auth server", () => {
+    const text = (denied: string) => `${SITE}routes = [
+  { when.path = "/open", respond.body = "x" },
+  { forwardAuth = { to = "http://10.0.0.9:1/check", denied = "${denied}" } },
+  { proxy = "http://10.0.0.1:1" },
+]
+errors = [
+  { status = [401], routes = [{ respond = { status = 403, body = "no" } }] },
+  { status = [502], routes = [{ respond.body = "later" }] },
+]`;
+    const step = "/sites/0/routes/1";
+    const [no, later] = ["/sites/0/errors/0/routes/0", "/sites/0/errors/1/routes/0"];
+    const away = { status: 302, passes: [] };
+    const down = { status: 502, passes: [later] };
+    const passed = course(text("pass"), {})!;
+    const check = {
+      origin: "origin/0",
+      answers: { 401: { status: 401, passes: [] }, 302: away, 502: down },
+    };
+    expect(passed.passes).toEqual([{ step, check }]);
+    expect(passed.end).toMatchObject({ kind: "proxy", origin: "origin/1" });
+    const { answers } = course(text("errors"), {})!.passes[0]!.check!;
+    expect(answers).toEqual({ 401: { status: 403, passes: [no] }, 302: away, 502: down });
+    expect(course(text("pass"), { url: "http://a.example/open" })!.passes).toHaveLength(1);
+  });
+
+  test("ends before the first step where origins could read the path in too many ways", () => {
+    const text = `${SITE}routes = [{ forwardAuth.to = "http://10.0.0.9:1" }, { respond.body = "x" }]`;
+    const { passes, end } = course(text, { url: "http://a.example/a%5cb" })!;
+    expect(passes).toEqual([]);
+    expect(end).toEqual({
+      kind: "answer",
+      answer: { status: 400, passes: [] },
+      unanswered: false,
+    });
+  });
+
   test("says what the cache of its step makes of it", () => {
     const text = `${SITE}routes = [{ proxy = { to = "http://10.0.0.1:1", cache = { ttl = "5s", staleIfError = "1h" } } }]`;
     const end = (request: Partial<TraceRequest>) => {

@@ -4,7 +4,7 @@ import type { RequestTrace, StepEvent } from "./engine-types";
 import type { Running } from "./model";
 import type { Standing } from "./shaft";
 import { CLIENT, END } from "./traffic";
-import { eventText } from "./words";
+import { askText, eventText } from "./words";
 
 interface Stop {
   /** A row, a wheel, or one of the ends. */
@@ -39,6 +39,18 @@ export class Walk {
         const row = running.rows.get(event.step);
         if (!row) continue;
         const standing = event.matched ? "ran" : "passed";
+        const [wheel] = row.wheels;
+        if (event.did?.kind === "forwardAuth" && wheel) {
+          const why = askText(event, event.did);
+          places.push({ place: row.key, answer, told: { standing, why } });
+          places.push({ place: wheel.key, answer });
+          places.push({
+            place: row.key,
+            answer: true,
+            told: { standing, why: eventText(event, row) },
+          });
+          continue;
+        }
         places.push({ place: row.key, answer, told: { standing, why: eventText(event, row) } });
       }
     };
