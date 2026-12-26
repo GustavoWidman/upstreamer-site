@@ -155,8 +155,9 @@ nix flake check                      # all of it, plus the module in a vm on lin
 a pull request raises the version in `package.json`, or carries the
 `no-release` label. its commits follow conventional commits. once a new
 version lands on `main`, ci builds the site for x86_64-linux and
-aarch64-linux, pushes both to `https://cache.r3dlust.com` and tags the
-release.
+aarch64-linux, pushes both to `https://cache.r3dlust.com`, tags the release
+and moves the `stable` branch to it. a host that follows `stable` never builds
+the site.
 
 ---
 
