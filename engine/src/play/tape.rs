@@ -1,8 +1,11 @@
 //! What happened to the request being traced, written down where it happens.
 
 use crate::cache::policy::Freshness;
+use crate::exchange::AuthResult;
+use crate::msg::{ResponseHead, Status};
 use crate::plan::{OriginId, Target};
 use crate::play::json;
+use crate::play::map::origin_id;
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 
@@ -104,6 +107,43 @@ pub(crate) fn attempt(origin: OriginId, refused: bool) {
     });
 }
 
+/// The step the main route stopped at asked an auth server. `copies` are the fields the request
+/// goes on with, if it does.
+pub(crate) fn asked(
+    server: OriginId,
+    head: &[u8],
+    answer: Option<&ResponseHead>,
+    status: Status,
+    copies: Vec<(String, Option<String>)>,
+) {
+    let result = match (answer, status.code()) {
+        (None, _) => AuthResult::Failed,
+        (_, 200..=299) => AuthResult::Passed,
+        _ => AuthResult::Denied,
+    };
+    let fields = answer.map(|head| pairs(head.fields.live().map(|(name, value, _)| (name, value))));
+    let copies: Vec<Value> = copies
+        .into_iter()
+        .map(|(name, value)| json!({ "name": name, "value": value }))
+        .collect();
+    let mut did = json!({
+        "kind": "forwardAuth",
+        "origin": origin_id(server),
+        "ask": request_head(head),
+        "answer": fields.map(|fields| json!({ "status": status.code(), "headers": fields })),
+        "result": result.name(),
+        "copies": copies,
+    });
+    if result != AuthResult::Passed {
+        did["refused"] = status.code().into();
+    }
+    TAPE.with_borrow_mut(|tape| {
+        if let Some(event) = tape.main.events.last_mut() {
+            event["did"] = did;
+        }
+    });
+}
+
 pub(crate) fn cached(note: impl FnOnce(&mut Cached)) {
     TAPE.with_borrow_mut(|tape| note(tape.phase().cached.get_or_insert_default()));
 }
@@ -114,6 +154,16 @@ pub(crate) fn served(path: &[u8], assumed: bool) {
 
 pub(crate) fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// A request head as it goes over the wire.
+pub(crate) fn request_head(raw: &[u8]) -> Value {
+    let raw = lossy(raw);
+    let mut lines = raw.split("\r\n");
+    let mut line = lines.next().unwrap_or_default().split(' ');
+    let (method, target) = (line.next(), line.next());
+    let headers: Vec<(&str, &str)> = lines.filter_map(|line| line.split_once(": ")).collect();
+    json!({ "method": method, "target": target, "headers": headers, "raw": raw })
 }
 
 /// Header fields as `[name, value]` pairs.

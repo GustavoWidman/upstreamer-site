@@ -7,7 +7,7 @@ use super::named::{self, site_id};
 use super::tape::{self, Forward, Phase, lossy, pairs};
 use crate::cache::{Cache, CoreCache};
 use crate::discover::{Found, SourceKey, SourceState};
-use crate::exchange::{ConnInfo, Exchange, Proto, Scheme};
+use crate::exchange::{AuthResult, ConnInfo, Exchange, Proto, Scheme};
 use crate::limit::Limiters;
 use crate::msg::{Known, Status};
 use crate::pipeline::{self, Response};
@@ -29,6 +29,7 @@ use crate::upstream::{Registry, Upstreams};
 use serde::Deserialize;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::pin::pin;
 use std::rc::Rc;
@@ -55,6 +56,8 @@ struct Wire {
     now: Option<i64>,
     #[serde(default)]
     down: Vec<String>,
+    #[serde(default)]
+    auth: BTreeMap<String, u16>,
 }
 
 pub(crate) struct Request {
@@ -72,6 +75,8 @@ pub(crate) struct Request {
     files: Option<Vec<String>>,
     now: Option<i64>,
     down: Vec<String>,
+    /// The statuses that auth servers answer.
+    auth: Vec<(String, Status)>,
 }
 
 impl Request {
@@ -116,6 +121,13 @@ impl Request {
         if host.is_empty() {
             return Err(format!("the URL names no host: {:?}", wire.url));
         }
+        let mut auth = Vec::new();
+        for (server, code) in wire.auth {
+            match Status::new(code).filter(|_| code >= 200) {
+                Some(status) => auth.push((server, status)),
+                None => return Err(format!("no server answers with the status {code}")),
+            }
+        }
         let slash = if path.starts_with('/') { "" } else { "/" };
         Ok(Request {
             method: wire.method.unwrap_or_else(|| "GET".to_owned()),
@@ -133,6 +145,7 @@ impl Request {
             files: wire.files,
             now: wire.now,
             down: wire.down,
+            auth,
         })
     }
 
@@ -260,7 +273,8 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
 
     let has_body = !body.replayable();
     let upstreams = upstreams(&plan);
-    let (down, notes) = down(&plan, &upstreams, request);
+    let (down, mut notes) = down(&plan, &upstreams, request);
+    let auth = told(&plan, request, &mut notes);
     let snap = Rc::new(CoreSnapshot {
         limits: Limiters::carry(&plan, None),
         cache: Cache::carry(&plan, None).map(|cache| Rc::new(CoreCache::new(cache))),
@@ -278,6 +292,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
             mono: Cell::new(NOW),
         },
         down,
+        auth,
         snapshot: snap.clone(),
     };
     let mut response = Response::slot();
@@ -462,19 +477,43 @@ fn upstreams(plan: &Plan) -> Arc<Upstreams> {
     built
 }
 
+/// The origin a request names by its URL, by `host:port` or by its id.
+fn origin(plan: &Plan, name: &str) -> Option<OriginId> {
+    let index = plan.origins.iter().enumerate().position(|(i, origin)| {
+        let url = url(origin);
+        let bare = url.split_once("://").map_or(&*url, |(_, rest)| rest);
+        let wanted = name.trim_end_matches('/');
+        wanted == url || wanted == bare || wanted == origin_id(OriginId(i as u16))
+    });
+    index.map(|index| OriginId(index as u16))
+}
+
+/// What the visitor says auth servers answer, and a note for each name that is none.
+fn told(plan: &Plan, request: &Request, notes: &mut Vec<String>) -> Vec<(OriginId, Status)> {
+    let steps = named::steps(plan);
+    let asked = |id: &OriginId| {
+        steps.values().any(|step| match &step.action {
+            Action::Auth(auth) => auth.proxy.to == Target::Origin(*id),
+            _ => false,
+        })
+    };
+    let mut told = Vec::new();
+    for (name, status) in &request.auth {
+        match origin(plan, name).filter(asked) {
+            Some(id) => told.push((id, *status)),
+            None => notes.push(format!("no step asks {name:?} about requests")),
+        }
+    }
+    told
+}
+
 /// The origins the visitor says are down, put out of rotation as their checks would, and a
 /// note for each name that is no origin.
 fn down(plan: &Plan, upstreams: &Upstreams, request: &Request) -> (Vec<OriginId>, Vec<String>) {
     let (mut down, mut notes) = (Vec::new(), Vec::new());
     for name in &request.down {
-        let index = plan.origins.iter().enumerate().position(|(i, origin)| {
-            let url = url(origin);
-            let bare = url.split_once("://").map_or(&*url, |(_, rest)| rest);
-            let wanted = name.trim_end_matches('/');
-            wanted == url || wanted == bare || wanted == origin_id(OriginId(i as u16))
-        });
-        match index {
-            Some(index) => down.push(OriginId(index as u16)),
+        match origin(plan, name) {
+            Some(id) => down.push(id),
             None => notes.push(format!(
                 "{name:?} is down, but no step sends requests to it"
             )),
@@ -526,16 +565,45 @@ impl View<'_> {
                 }
                 outcome
             }
-            // A limit, or a rewrite to something that is no path.
+            // A limit, an auth server's refusal, a path that says too many things, or a rewrite
+            // to something that is no path.
             Some((step, did)) if did.get("refused").is_some() => {
                 json!({ "kind": "refused", "step": step, "status": &did["refused"] })
             }
             _ if failed.is_some() => json!({
                 "kind": "noStep", "status": failed, "reason": "no step answered the request",
             }),
+            None if self.turned_away() => json!({
+                "kind": "refused", "status": Status::BAD_REQUEST.code(), "reason": self.unreadable(),
+            }),
             _ => Value::Null,
         };
         (phase.events, outcome)
+    }
+
+    /// Whether the request was answered before the first step, on a site whose steps let requests
+    /// through by their path and host: `auth::prepare` leaves its notes only when it passes one.
+    fn turned_away(&self) -> bool {
+        let site = self.ex.site.map(|id| &self.plan.sites[usize::from(id.0)]);
+        site.is_some_and(|site| site.guarded) && self.ex.auth.is_none()
+    }
+
+    fn unreadable(&self) -> &'static str {
+        match self.ex.req.clone().judge_path() {
+            Err(_) => "origins could read this path in too many ways to check who may have it",
+            Ok(()) => "an auth server could read this host as another one",
+        }
+    }
+
+    /// Whose answer the client gets.
+    fn from(&self) -> &'static str {
+        let result = self.ex.auth.as_ref().and_then(|auth| auth.result);
+        match (self.response.local, result) {
+            (true, _) => "upstreamer",
+            // One that went through the error routes left its status with the request.
+            (_, Some(AuthResult::Denied)) if self.ex.error.is_none() => "auth",
+            _ => "origin",
+        }
     }
 
     /// What the response cache makes of the request, at a step that has one, and what the
@@ -571,7 +639,7 @@ impl View<'_> {
             outcome["upstream"] = Value::Null;
             return;
         };
-        outcome["upstream"] = head(&forward.head);
+        outcome["upstream"] = tape::request_head(&forward.head);
         let tried = |attempts: &[(OriginId, bool)]| -> Vec<Value> {
             let one = |(id, refused): &(OriginId, bool)| json!({ "origin": origin_id(*id), "refused": refused });
             attempts.iter().map(one).collect()
@@ -688,23 +756,14 @@ impl View<'_> {
                 removes.push(name);
             }
         }
+        let from = self.from();
         json!({
             // An origin's status is its own.
-            "status": self.response.local.then(|| head.status.code()),
-            "from": if self.response.local { "upstreamer" } else { "origin" },
+            "status": (from != "origin").then(|| head.status.code()),
+            "from": from,
             "headers": pairs(fields.map(|(name, value, _)| (name, value))),
             "removes": removes,
             "compressed": matches!(self.response.body, Body::Encoded),
         })
     }
-}
-
-/// A request head as it goes over the wire to an origin.
-fn head(raw: &[u8]) -> Value {
-    let raw = lossy(raw);
-    let mut lines = raw.split("\r\n");
-    let mut line = lines.next().unwrap_or_default().split(' ');
-    let (method, target) = (line.next(), line.next());
-    let headers: Vec<(&str, &str)> = lines.filter_map(|line| line.split_once(": ")).collect();
-    json!({ "method": method, "target": target, "headers": headers, "raw": raw })
 }

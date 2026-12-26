@@ -16,6 +16,7 @@ pub(crate) fn start(_: &Observe, _: &mut Exchange) -> Started {
 }
 
 impl Started {
+    pub fn checked(&mut self, _: &mut Exchange) {}
     pub fn upstream_started(&self, _: &mut Exchange) {}
     pub fn upstream_ended(&self, _: &mut Exchange, _: &Result<(), ProxyError>, _: &Response) {}
 }

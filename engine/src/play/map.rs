@@ -5,7 +5,7 @@ use super::named::{self, site_id};
 use super::positions::Positions;
 use super::sources::Includes;
 use crate::config::{self, Action, BalanceSpec, Format, Matcher, Member, Members, OneOrMany};
-use crate::config::{PortRef, ProxySpec, cache::CacheSpec};
+use crate::config::{PortRef, ProxySpec, auth, cache::CacheSpec};
 use crate::msg::Status;
 use crate::plan::load::Checked;
 use crate::plan::{self, BalancePlan, KubePort, KubeSelect, ListenerKind, MembersPlan, Plan};
@@ -381,6 +381,7 @@ impl Mapper<'_> {
                     "bytes": bytes,
                 });
             }
+            Action::ForwardAuth(auth) => return self.forward_auth(auth, compiled, place),
             Action::Proxy(proxy) => return self.proxy(proxy, compiled, place),
             Action::Files(files) => {
                 let precompressed: Vec<&str> =
@@ -455,6 +456,40 @@ impl Mapper<'_> {
         }
         json!({
             "kind": "limit", "terminal": false, "label": label, "config": facts, "limit": limit,
+        })
+    }
+
+    fn forward_auth(
+        &mut self,
+        spec: &auth::ForwardAuthSpec,
+        compiled: Option<&plan::Step>,
+        place: &Place,
+    ) -> Value {
+        let (mut origin, mut config) = (None, Value::Null);
+        if let Some(plan::Action::Auth(auth)) = compiled.map(|step| &step.action) {
+            if let Target::Origin(id) = auth.proxy.to {
+                self.origin_steps
+                    .entry(id.0)
+                    .or_default()
+                    .push(place.id.clone());
+                origin = Some(origin_id(id));
+            }
+            let copies = spec.copy_headers.0.iter();
+            let copies: Vec<Value> = copies
+                .map(|copy| json!({ "name": &copy.to, "from": &copy.from }))
+                .collect();
+            config = json!({
+                "to": &spec.to,
+                "copies": copies,
+                "user": &spec.user,
+                "timeoutMs": ms(auth.proxy.dial_timeout),
+                "denied": if auth.errors { "errors" } else { "pass" },
+                "headers": edits(&spec.headers),
+            });
+        }
+        json!({
+            "kind": "forwardAuth", "terminal": false, "label": &spec.to,
+            "config": config, "origin": origin,
         })
     }
 

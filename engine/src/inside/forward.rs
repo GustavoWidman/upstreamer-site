@@ -8,6 +8,17 @@ use crate::plan::{BalancePlan, ProxyPlan};
 use crate::play::tape;
 use crate::proto::h1::client;
 
+/// Writes the request as an origin gets it to the exchange's `out`.
+pub(crate) fn write_head(ex: &mut Exchange, plan: &ProxyPlan, body: &RequestBody<'_>) {
+    let upgrade = wants_upgrade(ex);
+    let received = ex.req.fields.checkpoint();
+    ex.req
+        .fields
+        .append_own(b"via", Known::Other, via(ex.req.version));
+    client::write_request_head(ex, plan, body.framing(), upgrade);
+    ex.req.fields.rollback(received);
+}
+
 pub(crate) async fn forward(
     core: &Core,
     snap: &CoreSnapshot,
@@ -20,13 +31,7 @@ pub(crate) async fn forward(
     if !Allowance::admits(ex.pending.max_body, &body) {
         return Err(ProxyError::BodyTooLarge);
     }
-    let upgrade = wants_upgrade(ex);
-    let received = ex.req.fields.checkpoint();
-    ex.req
-        .fields
-        .append_own(b"via", Known::Other, via(ex.req.version));
-    client::write_request_head(ex, plan, body.framing(), upgrade);
-    ex.req.fields.rollback(received);
+    write_head(ex, plan, &body);
     let key = match plan.to {
         Target::Pool(id) => match &snap.plan.pools[usize::from(id.0)].balance {
             BalancePlan::Hash(key) => crate::route::key_text(key, ex),

@@ -13,6 +13,7 @@ mod trace;
 use crate::config::Format;
 use crate::plan::load::check_text;
 pub(crate) use json::json;
+pub(crate) use named::steps;
 use serde_json::Value;
 use sources::Includes;
 use std::collections::BTreeMap;

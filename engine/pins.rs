@@ -1,9 +1,10 @@
 // (file of upstreamer's src, item, fingerprint, the file of this crate that follows it).
 // When a fingerprint no longer fits, the build names the new one: read the change first.
 [
-    ("route.rs", "fn run_block", "40157209a492aef1", "src/inside/run_block.rs"),
+    ("route.rs", "fn run_steps", "603e9e9e61e8b8fe", "src/inside/run_steps.rs"),
+    ("route.rs", "fn run_careful", "fa8aa217afcc007e", "src/inside/run_steps.rs"),
     ("plan/load.rs", "fn load", "cd9828dd303868c0", "src/inside/text.rs"),
-    ("plan/load.rs", "fn check", "d01afd7e6f074785", "src/inside/text.rs"),
+    ("plan/load.rs", "fn check", "fbcdd455e8ee25d3", "src/inside/text.rs"),
     ("proxy/mod.rs", "fn forward", "7dc6e6d1b4466e48", "src/inside/forward.rs"),
     ("proxy/mod.rs", "fn up_framing", "9b55472ffc3f4961", "src/inside/forward.rs"),
     ("encode.rs", "fn wrap", "e77132521039fa7d", "src/inside/wrap.rs"),
@@ -11,7 +12,7 @@
     ("proto/h1/server.rs", "fn read_head", "c650dc3f7cf7d581", "src/inside/intake.rs"),
     ("proto/h2/mod.rs", "fn stream", "f27ef19d81ceb1ce", "src/inside/intake.rs"),
     ("body.rs", "impl RequestBody", "d230fcb8f1817fe8", "src/stand/body.rs"),
-    ("body.rs", "impl Allowance", "7e0a808c5f4ebddc", "src/stand/body.rs"),
+    ("body.rs", "impl Allowance", "e1b08c08b4c769b3", "src/stand/body.rs"),
     ("files/catalog.rs", "impl Catalog", "0d0fbdc76e65ce41", "src/stand/catalog.rs"),
     ("proxy/pool.rs", "impl Pools", "8648139004c1543b", "src/stand/pool.rs"),
     ("body.rs", "impl Body", "8915922b249a01de", "src/stand/body.rs"),

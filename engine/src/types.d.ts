@@ -171,6 +171,7 @@ export type ActionKind =
   | "encode"
   | "limit"
   | "maxBody"
+  | "forwardAuth"
   | "routes"
   | "firstOf"
   | "include"
@@ -192,11 +193,27 @@ export interface StepAction {
   config: unknown;
   /** Of `proxy`: the pool or the origin it sends requests to. */
   pool?: string | null;
+  /** Of `forwardAuth` too: the auth server. */
   origin?: string | null;
   /** Of `limit`. */
   limit?: string | null;
   /** Of `maxBody`. Null when it lifts the limit. */
   bytes?: number | null;
+}
+
+/** What `config` of a `forwardAuth` step is. */
+export interface StepAuth {
+  /** The URL that is asked. */
+  to: string;
+  /** The fields a request goes on with, each with the field of the answer it is taken from. */
+  copies: { name: string; from: string }[];
+  /** The field of the answer that names the user in the access log. */
+  user: string | null;
+  timeoutMs: number;
+  /** Whether the client gets the refusal of the auth server, or what error routes make of it. */
+  denied: "pass" | "errors";
+  /** Edits of the request to the auth server. */
+  headers: HeaderEdit[];
 }
 
 /** What `config.cache` of a `proxy` step is, when it has one. Times are in seconds. */
@@ -257,7 +274,7 @@ export interface Origin {
   probe: Probe | null;
   /** Ids of pools. */
   pools: string[];
-  /** Ids of the steps that send requests straight to it. */
+  /** Ids of the steps that send requests straight to it, or ask it about them. */
   steps: string[];
 }
 
@@ -300,8 +317,13 @@ export interface TraceRequest {
   files?: string[];
   /** Unix seconds. The clock of the page when absent. */
   now?: number;
-  /** Origins that refuse connections, by URL, `host:port` or id. */
+  /** Origins and auth servers that refuse connections, by URL, `host:port` or id. */
   down?: string[];
+  /**
+   * The status that an auth server answers, by its URL, `host:port` or id. 200 when absent, with a
+   * made-up value for each field the step copies: the request may go on.
+   */
+  auth?: Record<string, number>;
 }
 
 export type Trace = Failure | RequestTrace;
@@ -338,8 +360,9 @@ export interface RequestTrace {
   response: {
     /** Null when it is the origin's own. */
     status: number | null;
-    from: "upstreamer" | "origin";
-    /** The headers upstreamer adds. */
+    /** `auth`: an auth server's refusal, passed on. */
+    from: "upstreamer" | "origin" | "auth";
+    /** The headers upstreamer adds, and those of an auth server's refusal. */
     headers: [name: string, value: string][];
     /** The headers it takes out of an origin's response. */
     removes: string[];
@@ -363,6 +386,27 @@ export type Because =
   | { test: string; name?: string; got: string | number | null; ok: boolean }
   | { test: "all" | "any" | "none"; ok: boolean; of: Because[] };
 
+/** A request head as it goes over the wire. */
+export interface RequestHead {
+  method: string;
+  target: string;
+  headers: [name: string, value: string][];
+  raw: string;
+}
+
+/** What a `forwardAuth` step asked, and what came of it. */
+export interface Check {
+  kind: "forwardAuth";
+  /** The id of the {@link Origin} that was asked. */
+  origin: string;
+  ask: RequestHead;
+  /** Null when the server did not answer. */
+  answer: { status: number; headers: [name: string, value: string][] } | null;
+  result: "passed" | "denied" | "failed";
+  /** The fields the request goes on with. A null is a field that the answer lacks. */
+  copies: HeaderEdit[];
+}
+
 /** `refused` is the status a step ends the request with, when it does. */
 export type Did = { refused?: number } & (
   | { kind: "enter"; block: "routes" | "firstOf" }
@@ -372,6 +416,9 @@ export type Did = { refused?: number } & (
   | { kind: "responseHeaders" | "requestHeaders"; edits: HeaderEdit[] }
   | { kind: "encode"; encodings: string[] }
   | { kind: "limit"; shared: boolean; key: string | null }
+  | Check
+  /** Origins read the path in several ways, and only some of them match the step. */
+  | { kind: "ambiguous" }
   /** Null when the step lifts the limit. */
   | { kind: "maxBody"; bytes: number | null }
   | { kind: "answer"; with: "proxy" | "files" | "error" | "metrics" | "acmeChallenge" | "respond" | "redirect"; root?: string; status?: number; body?: string; location?: string }
@@ -412,7 +459,7 @@ export interface ProxyOutcome {
   /** Why upstreamer answers without an origin. */
   reason?: string;
   /** The request head as the origin gets it. */
-  upstream: { method: string; target: string; headers: [name: string, value: string][]; raw: string } | null;
+  upstream: RequestHead | null;
   /** Null when the step names a single origin. */
   pool?: string | null;
   policy?: Policy;

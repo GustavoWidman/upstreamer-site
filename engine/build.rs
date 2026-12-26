@@ -63,6 +63,7 @@ const fn items(
 const MODULES: &[Module] = &[
     whole("config/mod.rs"),
     whole("config/acme.rs"),
+    whole("config/auth.rs"),
     whole("config/cache.rs"),
     whole("config/trust.rs"),
     whole("config/toml.rs"),
@@ -75,6 +76,7 @@ const MODULES: &[Module] = &[
     },
     whole("plan/compile.rs"),
     whole("plan/compile/acme.rs"),
+    whole("plan/compile/auth.rs"),
     items(
         "plan/compile/cache.rs",
         "use super::{Compiler, Ctx, Where, fmt_duration};
@@ -136,10 +138,46 @@ const MODULES: &[Module] = &[
     whole("proto/head.rs"),
     whole("proto/h1/client.rs"),
     Module {
-        without: &["fn run_block"],
-        inside: &["run_block"],
+        without: &["fn run_steps", "fn run_careful"],
+        inside: &["run_steps"],
         ..whole("route.rs")
     },
+    items(
+        "auth.rs",
+        "use crate::body::{Body, RequestBody};
+         use crate::exchange::{ASpan, Auth, AuthResult, Exchange};
+         use crate::interim::Interim;
+         use crate::log::debug;
+         use crate::msg::{BadPath, Fields, Known, ResponseHead, Status};
+         use crate::pipeline::{self, Response};
+         use crate::plan::{AuthPlan, CLIENT_FIELDS, SitePlan};
+         use crate::proxy::ProxyError;
+         use crate::route::{self, Effects, Outcome};
+         use crate::runtime::{Core, CoreSnapshot};
+         use crate::stand::tokio;
+         use smallvec::SmallVec;
+         use std::time::Duration;",
+        &[
+            "const MAX_DRAIN",
+            "struct Identity",
+            "fn folded",
+            "fn fold",
+            "fn spells",
+            "impl Identity",
+            "fn remove",
+            "fn prepare",
+            "fn run",
+            "enum Refusal",
+            "fn check",
+            "fn goes",
+            "fn request",
+            "fn drain",
+            "fn note_user",
+            "fn note_all",
+            "fn finish",
+        ],
+        &["ask"],
+    ),
     whole("cache/policy.rs"),
     whole("cache/record.rs"),
     items(
@@ -322,6 +360,7 @@ const MODULES: &[Module] = &[
             "fn max_forwards",
             "fn final_recipient",
             "fn wants_upgrade",
+            "fn names_h2c",
         ],
         &["forward"],
     ),
@@ -387,7 +426,7 @@ const MODULES: &[Module] = &[
          pub(crate) mod render;
          pub(crate) use counters::Cause;
          pub(crate) use crate::stand::metrics::{Counters, serve};
-         use crate::exchange::CacheResult;
+         use crate::exchange::{AuthResult, CacheResult};
          use crate::plan::{ListenerKind, Plan};
          use std::collections::HashSet;",
         &["fn series"],
@@ -470,6 +509,7 @@ const MODULES: &[Module] = &[
 /// The generated crate's root. `lib.rs` includes it.
 const ROOT: &[(&str, &str)] = &[
     ("acme", "acme/mod.rs"),
+    ("auth", "auth.rs"),
     ("cache", "cache/mod.rs"),
     ("config", "config/mod.rs"),
     ("discover", "discover/mod.rs"),
