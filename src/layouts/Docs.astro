@@ -1,8 +1,14 @@
 ---
 import type { MarkdownHeading } from "astro";
 
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import Search from "../components/Search.astro";
+import { PARTS } from "../data/parts";
 import { docGroups, docMarkdownPath, docPath } from "../lib/docs";
 import type { Doc } from "../lib/docs";
+import { REPOSITORY } from "../lib/upstreamer";
+import "../styles/docs.css";
 import Base from "./Base.astro";
 
 interface Props {
@@ -25,50 +31,115 @@ const sections = headings.filter((heading) => heading.depth === 2);
     href={docMarkdownPath(doc.id)}
     title="This page as Markdown"
   />
-  <nav aria-label="Docs">
-    {groups.map((group) => (
-      <section>
-        <h2>{group.title}</h2>
-        <ul>
-          {group.pages.map((page) => (
-            <li>
-              <a href={docPath(page.id)} aria-current={page.id === doc.id ? "page" : undefined}>
-                {page.data.title}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
-    ))}
-  </nav>
-  <main>
-    <article>
-      <h1>{doc.data.title}</h1>
-      <p>{doc.data.summary}</p>
-      <slot />
-    </article>
-    <nav aria-label="Previous and next page">
-      {previous && (
-        <a href={docPath(previous.id)} rel="prev">
-          {previous.data.title}
-        </a>
-      )}
-      {next && (
-        <a href={docPath(next.id)} rel="next">
-          {next.data.title}
-        </a>
-      )}
+  <Header here="docs">
+    <button
+      class="find"
+      type="button"
+      data-search
+      aria-label="search the docs"
+      aria-keyshortcuts="/"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle cx="8.6" cy="8.6" r="5.1"></circle>
+        <path d="M12.4 12.4l4.6 4.6"></path>
+      </svg>
+      <span>search</span>
+      <kbd aria-hidden="true">/</kbd>
+    </button>
+    <button class="open" type="button" popovertarget="contents" aria-label="contents of the docs">
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <path d="M3 6.5h14M3 13.5h14"></path>
+      </svg>
+    </button>
+  </Header>
+  <div class="docs">
+    <nav id="contents" class="contents" popover aria-label="docs">
+      <div class="top">
+        <p class="links">
+          <a href="/playground">playground</a>
+          <a href={REPOSITORY}>github</a>
+        </p>
+        <button
+          type="button"
+          popovertarget="contents"
+          popovertargetaction="hide"
+          aria-label="close"
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M5 5l10 10M15 5L5 15"></path>
+          </svg>
+        </button>
+      </div>
+      {groups.map((group) => (
+        <section>
+          <h2>{group.title}</h2>
+          <ul role="list">
+            {group.pages.map((page) => (
+              <li>
+                <a href={docPath(page.id)} aria-current={page.id === doc.id ? "page" : undefined}>
+                  {page.data.title}
+                </a>
+                {page.id === doc.id && sections.length > 1 && (
+                  <ul role="list" class="within">
+                    {sections.map((heading) => (
+                      <li>
+                        <a href={`#${heading.slug}`}>{heading.text}</a>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </nav>
-  </main>
-  {sections.length > 1 && (
-    <nav aria-label="On this page">
-      <ul>
-        {sections.map((heading) => (
-          <li>
-            <a href={`#${heading.slug}`}>{heading.text}</a>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  )}
+    <main id="main">
+      <header class="title">
+        <h1>{doc.data.title}</h1>
+        <p>{doc.data.summary}</p>
+      </header>
+      <article class="prose">
+        <slot />
+      </article>
+      <nav class="turn" aria-label="previous and next page">
+        {previous && (
+          <a href={docPath(previous.id)} rel="prev">
+            <span>before</span>
+            {previous.data.title}
+          </a>
+        )}
+        {next && (
+          <a href={docPath(next.id)} rel="next">
+            <span>next</span>
+            {next.data.title}
+          </a>
+        )}
+      </nav>
+    </main>
+    <aside>
+      <canvas class="part" data-part={PARTS[doc.id]} aria-hidden="true"></canvas>
+      {sections.length > 1 && (
+        <nav class="sections" aria-label="on this page">
+          <ul role="list">
+            {sections.map((heading) => (
+              <li>
+                <a href={`#${heading.slug}`}>{heading.text}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <p class="take">
+        <button type="button" data-page={docMarkdownPath(doc.id)}>
+          copy as markdown
+        </button>
+      </p>
+    </aside>
+  </div>
+  <Footer />
+  <Search />
 </Base>
+<script>
+  import "../scripts/docs";
+</script>
