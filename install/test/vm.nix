@@ -52,26 +52,32 @@ let
     archlinux
   ];
 
-  program =
-    version: hash:
-    pkgs.fetchurl {
-      url = "https://github.com/GustavoWidman/upstreamer/releases/download/v${version}/upstreamer-x86_64-linux";
-      sha256 = hash;
-    };
-  releases = pkgs.runCommand "releases" { } (
-    lib.concatStrings (
-      lib.mapAttrsToList
-        (version: hash: ''
-          mkdir -p $out/${version}
-          cp ${program version hash} $out/${version}/upstreamer-x86_64-linux
-          echo "${hash}  upstreamer-x86_64-linux" >$out/${version}/SHA256SUMS
-        '')
+  # the newest release, which the site follows, and one before it
+  newest = lib.importJSON ../../nix/release.json;
+  older = lib.importJSON ./older.json;
+  # as install/test.sh keeps them: <version>/<the release's files>
+  releases =
+    pkgs:
+    let
+      inherit (pkgs.stdenv.hostPlatform) system;
+      asset = "upstreamer-${system}";
+    in
+    pkgs.linkFarm "releases" (
+      lib.concatMap (release: [
         {
-          "0.13.0" = "5ef886b01d59a334c5843e4502ff475725750ae19fc8158df17eeaa3cbce570b";
-          "0.13.1" = "7f1db104f71f95eef172633894b28e0a8c3e1c9af67c14623a036ffb446ab75b";
+          name = "${release.version}/${asset}";
+          path = pkgs.fetchurl {
+            url = "https://github.com/GustavoWidman/upstreamer/releases/download/v${release.version}/${asset}";
+            sha256 = release.sha256.${system};
+          };
         }
-    )
-  );
+        {
+          name = "${release.version}/SHA256SUMS";
+          path = pkgs.writeText "SHA256SUMS" "${release.sha256.${system}}  ${asset}\n";
+        }
+      ]) [ older newest ]
+    );
+  scenarios = pkgs: "python3 ${install}/test/scenarios.py ${releases pkgs} ${older.version} ${newest.version}";
 
   # wget's own tests do not pass in a static build
   wget = pkgs.pkgsStatic.wget.overrideAttrs { doCheck = false; };
@@ -112,9 +118,9 @@ let
         machine.succeed("printf '%s\\n' ${toString images} | xargs -P 4 -n 1 podman load --quiet --input")
         status, _ = machine.execute(
             "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && set -o pipefail && "
-            "SCREENS=/tmp/screens JOBS=5 python3 ${install}/test/scenarios.py ${releases} "
+            "SCREENS=/tmp/screens JOBS=5 ${scenarios pkgs} "
             "--containers podman ${tools} ${only} 2>&1 | tee /tmp/log >/dev/console",
-            timeout=2400,
+            timeout=5400,
         )
         # a failure is in the result too, with its log, so it can be read there
         machine.succeed(f"echo {status} >/tmp/status")
@@ -134,24 +140,11 @@ in
     arm.runCommand "installer-arm"
       {
         nativeBuildInputs = with arm; [ python3 dash zsh curl ];
-        program = arm.fetchurl {
-          url = "https://github.com/GustavoWidman/upstreamer/releases/download/v0.13.1/upstreamer-aarch64-linux";
-          sha256 = "10b40e76a644016c2fde13c0d170d382ed415534866145df94c5bb7f832cb450";
-        };
-        older = arm.fetchurl {
-          url = "https://github.com/GustavoWidman/upstreamer/releases/download/v0.13.0/upstreamer-aarch64-linux";
-          sha256 = "ddffd6cc9c93c529a303fa256b14be33b603fedb50a416ff3cd6458eaf5e3133";
-        };
       }
       ''
-        for release in 0.13.0:$older 0.13.1:$program; do
-          mkdir -p releases/''${release%%:*}
-          cp ''${release#*:} releases/''${release%%:*}/upstreamer-aarch64-linux
-          (cd releases/''${release%%:*} && sha256sum upstreamer-aarch64-linux >SHA256SUMS)
-        done
         mkdir -p $out
         status=0
-        SYSTEM_PATH=$PATH JOBS=4 python3 ${install}/test/scenarios.py releases sh: dash: bash: zsh: >$out/log 2>&1 ||
+        SYSTEM_PATH=$PATH JOBS=4 ${scenarios arm} sh: dash: bash: zsh: >$out/log 2>&1 ||
           status=$?
         echo $status >$out/status
       '';

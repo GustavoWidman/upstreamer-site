@@ -22,7 +22,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parent / "install.sh"
-PATIENCE = 60
+# How long anything may take, on a machine that is busy with a lot else.
+PATIENCE = 300
 ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
 
 UP, DOWN, ENTER, CTRL_C, ESC = "\x1b[A", "\x1b[B", "\r", "\x03", "\x1b"
@@ -80,7 +81,7 @@ class Box:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             start_new_session=True,
-            timeout=PATIENCE * 2,
+            timeout=PATIENCE,
         )
         return Result(done.returncode, done.stdout.decode())
 
@@ -227,13 +228,13 @@ class Container(Box):
         options = ["--privileged", "--systemd=always"] if init else []
         self.engine_run(
             "run", "--detach", "--name", self.name, *options,
-            "--volume", f"{SCRIPT}:/install.sh:ro", image, *([init] if init else ["sleep", "3600"]),
+            "--volume", f"{SCRIPT}:/install.sh:ro", image, *([init] if init else ["sleep", "36000"]),
         )  # fmt: skip
         for tool in tools:
             self.engine_run("cp", "-a", tool, f"{self.name}:/usr/bin/")
         if init:
-            wait = "for _ in $(seq 600); do systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && exit; sleep 0.2; done; exit 1"
-            self.sh(wait, root=True, patience=300)
+            wait = "for _ in $(seq 3000); do systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && exit; sleep 0.2; done; exit 1"
+            self.sh(wait, root=True, patience=900)
         if user:
             self.home = f"/home/{user}"
             self.sh(f"useradd -m -s /bin/bash {user} 2>/dev/null || adduser -D {user}", root=True)

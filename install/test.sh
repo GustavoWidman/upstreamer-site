@@ -24,14 +24,17 @@ lint() {
   echo "shellcheck has nothing to say"
 }
 
-# The releases the stand-in for github serves are the real ones.
+# The releases the stand-in for github serves are real ones: the newest, which the site follows, and
+# one before it that can't say its version.
+version_in() { sed -n 's/^ *"version": "\(.*\)",*$/\1/p' "$1"; }
 releases() {
+  older=$(version_in test/older.json) newest=$(version_in ../nix/release.json)
   cache=${XDG_CACHE_HOME:-$HOME/.cache}/upstreamer-installer-test
   case $(uname -sm) in
     Darwin*) asset=upstreamer-aarch64-darwin ;;
     *) asset=upstreamer-$(uname -m)-linux ;;
   esac
-  for version in 0.13.0 0.13.1; do
+  for version in "$older" "$newest"; do
     for file in SHA256SUMS "$asset"; do
       if [ ! -e "$cache/$version/$file" ]; then
         mkdir -p "$cache/$version"
@@ -43,8 +46,8 @@ releases() {
   done
 }
 
-here() { releases; python3 test/scenarios.py "$cache" sh: dash: bash: zsh:; }
-github() { releases; python3 test/scenarios.py "$cache" github:; }
+here() { releases; python3 test/scenarios.py "$cache" "$older" "$newest" sh: dash: bash: zsh:; }
+github() { releases; python3 test/scenarios.py "$cache" "$older" "$newest" github:; }
 
 # elsewhere <part of vm.nix>...
 elsewhere() {

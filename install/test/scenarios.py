@@ -1,6 +1,6 @@
 """The scenarios of install.sh, each in a box of its own and many at once.
 
-    scenarios.py <directory of releases> [--containers podman <tools>] [prefix of a name...]
+    scenarios.py <directory of releases> <older> <newest> [--containers podman <tools>] [prefix of a name...]
 
 Without --containers they run on this machine, each in a throwaway home, and only those that stay
 inside one. With it they run in containers of the images in IMAGES; <tools> holds static programs
@@ -19,7 +19,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import host as stand_in
-from box import CTRL_C, DOWN, ENTER, ESC, SCRIPT, UP, Container, Failed, Here
+from box import CTRL_C, DOWN, ENTER, ESC, PATIENCE, SCRIPT, UP, Container, Failed, Here
+
+# The newest release and one before it, as the arguments say, and what the stand-in makes up.
+OLD, NEW = sys.argv[2:4]
+FUTURE, REJECTS, STAYS, BROKEN = stand_in.MADE_UP
 
 HOME, MACHINE, SERVICE, SUDOER, DOER = [], [], [], [], []
 
@@ -60,16 +64,16 @@ def doer(run):
 @home
 def installs_updates_and_removes(box):
     program = f"{box.bin}/upstreamer"
-    box.install(host="older").ok("upstreamer 0.13.0 is installed in ~/.local/bin", "not in your PATH")
-    box.is_version("0.13.0", program)
+    box.install(host="older").ok(f"upstreamer {OLD} is installed in ~/.local/bin", "not in your PATH")
+    box.is_version(OLD, program)
     box.sh('"$1" example | grep -q version', program)
-    box.install("--version", "0.13.0").ok("0.13.0 is already in").never("download")
-    box.install().ok("moving it to 0.13.1", "keeps its old version until it is restarted")
-    box.is_version("0.13.1", program)
-    box.install().ok("0.13.1 is already in").never("download")
+    box.install("--version", OLD).ok(f"{OLD} is already in").never("download")
+    box.install().ok(f"moving it to {NEW}", "keeps its old version until it is restarted")
+    box.is_version(NEW, program)
+    box.install().ok(f"{NEW} is already in").never("download")
     box.install("update").ok("already in")
-    box.install("--version", "0.13.0").ok("this is a downgrade, from 0.13.1 to 0.13.0")
-    box.is_version("0.13.0", program)
+    box.install("--version", OLD).ok(f"this is a downgrade, from {NEW} to {OLD}")
+    box.is_version(OLD, program)
     box.install("uninstall").ok("upstreamer is removed")
     box.lacks(box.bin, box.share)
     box.install("uninstall").ok("nothing to remove")
@@ -91,15 +95,15 @@ def uninstalls_without_a_network(box):
 @home
 def goes_where_it_is_told(box):
     place = f"{box.home}/some where/bin"
-    box.install("--to", place).ok("upstreamer 0.13.1 is installed in ~/some where/bin")
-    box.is_version("0.13.1", f"{place}/upstreamer")
+    box.install("--to", place).ok(f"upstreamer {NEW} is installed in ~/some where/bin")
+    box.is_version(NEW, f"{place}/upstreamer")
     box.install("--to", f"{box.home}/b").fails("already installed upstreamer at ~/some where/bin")
-    box.install("--to=~/some where/bin", "--version=v0.13.0").ok("downgrade")
+    box.install("--to=~/some where/bin", f"--version=v{OLD}").ok("downgrade")
     # found by its receipt, since that place is not in PATH
     box.install("uninstall").ok("upstreamer is removed")
     box.lacks(place, box.share)
-    box.install(env={"UPSTREAMER_INSTALL_DIR": f"{box.home}/c", "UPSTREAMER_VERSION": "0.13.0"}).ok()
-    box.is_version("0.13.0", f"{box.home}/c/upstreamer")
+    box.install(env={"UPSTREAMER_INSTALL_DIR": f"{box.home}/c", "UPSTREAMER_VERSION": OLD}).ok()
+    box.is_version(OLD, f"{box.home}/c/upstreamer")
 
 
 @home
@@ -119,26 +123,26 @@ def changes_nothing_when_a_download_is_bad(box):
     said = {
         "corrupt": "the download is damaged",
         "cut": "the download did not finish",
-        "broken": "0.17.0 does not run on this machine: Illegal instruction",
+        "broken": f"{BROKEN} does not run on this machine: Illegal instruction",
         "down": "could not ask github",
     }
     for host, text in said.items():
         box.install(host=host).fails(text)
         nothing_left(box)
-    box.install("--version", "0.13.0").ok()
+    box.install("--version", OLD).ok()
     before = box.tree()
     for host, text in said.items():
         box.install(host=host).fails(text)
-        box.is_version("0.13.0", f"{box.bin}/upstreamer")
+        box.is_version(OLD, f"{box.bin}/upstreamer")
         if box.tree() != before:
             raise Failed(f"{host} left something:\n{box.tree()}")
 
 
 @home
 def dry_run_changes_nothing(box):
-    box.install("--dry-run").ok("would download 0.13.1", "nothing was changed")
+    box.install("--dry-run").ok(f"would download {NEW}", "nothing was changed")
     nothing_left(box)
-    box.install("--version", "0.13.0").ok()
+    box.install("--version", OLD).ok()
     before = box.tree()
     box.install("--dry-run").ok("sh files.sh replace")
     box.install("uninstall", "--dry-run").ok("would remove", "nothing was changed")
@@ -149,20 +153,20 @@ def dry_run_changes_nothing(box):
 @home
 def knows_a_program_it_did_not_install(box):
     program = f"{box.bin}/upstreamer"
-    box.install("--version", "0.13.0").ok()
+    box.install("--version", OLD).ok()
     box.sh('rm -r "$1"', box.share)
-    # by its checksum, since 0.13.0 has no --version
+    # by its checksum, since that one has no --version
     box.install("uninstall").fails("did not install", f"rm {program}")
     box.has(program)
-    box.install().ok("upstreamer 0.13.0 is in", "moving it to 0.13.1")
+    box.install().ok(f"upstreamer {OLD} is in", f"moving it to {NEW}")
     box.sh('rm -r "$1"; printf "#!/bin/sh\\nexit 1\\n" >"$2"', box.share, program)
     box.install().fails("a build that is no release")
     box.install("update").ok()
-    box.is_version("0.13.1", program)
+    box.is_version(NEW, program)
     # by asking it
     box.install(host="future").ok()
     box.sh('rm -r "$1"', box.share)
-    box.install(host="future").ok("upstreamer 0.14.0 is already in")
+    box.install(host="future").ok(f"upstreamer {FUTURE} is already in")
 
 
 @home
@@ -198,7 +202,7 @@ def the_line_for_each_shell(box):
         ("/usr/bin/nu", "save --append $nu.config-path"),
         ("/bin/ash", ">> ~/.profile"),
     ):
-        box.install("--version", "0.13.1", env={"SHELL": shell}).ok("~/.local/bin is not in your PATH", line)
+        box.install("--version", NEW, env={"SHELL": shell}).ok("~/.local/bin is not in your PATH", line)
     box.install(path=f"{box.path}:{box.bin}").ok("upstreamer example").never("not in your PATH")
 
 
@@ -243,15 +247,15 @@ def nix_keeps_its_own(box):
     for args in ([], ["--dry-run"], ["install"]):
         box.install(*args, path=path).ok("nix manages the upstreamer", "nix flake update upstreamer")
     box.install("uninstall", path=path).fails("nix manages")
-    box.install("--version", "0.13.0", path=path).fails("nix manages")
+    box.install("--version", OLD, path=path).fails("nix manages")
     box.lacks(box.bin, box.share)
 
 
 @home
 def the_menu_installs(box):
-    result = box.play(("this installs upstreamer 0.13.1", ENTER), save="install-menu")
-    result.ok("~/.local/bin", "upstreamer 0.13.1 is installed")
-    box.is_version("0.13.1", f"{box.bin}/upstreamer")
+    result = box.play((f"this installs upstreamer {NEW}", ENTER), save="install-menu")
+    result.ok("~/.local/bin", f"upstreamer {NEW} is installed")
+    box.is_version(NEW, f"{box.bin}/upstreamer")
 
 
 @home
@@ -266,10 +270,10 @@ def the_menu_can_be_left(box):
 
 @home
 def the_wizard_updates(box):
-    box.install("--version", "0.13.0").ok()
-    result = box.play(("the newest version is 0.13.1", ENTER), save="wizard-update", host="slow")
-    result.ok("update to 0.13.1", " MB", "upstreamer 0.13.1 is installed")
-    box.is_version("0.13.1", f"{box.bin}/upstreamer")
+    box.install("--version", OLD).ok()
+    result = box.play((f"the newest version is {NEW}", ENTER), save="wizard-update", host="slow")
+    result.ok(f"update to {NEW}", " MB", f"upstreamer {NEW} is installed")
+    box.is_version(NEW, f"{box.bin}/upstreamer")
     result = box.play(("it is the newest version", [DOWN, DOWN, ENTER]), save="wizard-newest")
     result.ok("nothing was changed").never("update to")
 
@@ -282,21 +286,22 @@ def the_wizard_moves_to_a_version(box):
         ("it is the newest version", ENTER), ("which version?", ["j", ENTER]), save="wizard-versions"
     )
     result.ok("the newest, installed", "a downgrade", "this is a downgrade").never("0.12.0")
-    box.is_version("0.13.0", f"{box.bin}/upstreamer")
+    box.is_version(OLD, f"{box.bin}/upstreamer")
     result = box.play(
-        ("the newest version is 0.13.1", ["2", ENTER]),
+        (f"the newest version is {NEW}", ["2", ENTER]),
         ("which version?", ["3", ENTER]),
         ("version, or enter", "0.99.0\r"),
         ("there is no release 0.99.0", "0.12.0\r"),
-        ("has no program", "v0.13.1\r"),
+        ("has no program", f"v{NEW}\r"),
         save="wizard-typed",
     )
-    result.ok("upstreamer 0.13.1 is installed")
+    result.ok(f"upstreamer {NEW} is installed")
     result = box.play(
         ("it is the newest version", ENTER),
         ("did not give the list", ""),
-        ("version, or enter", "0.13.1\r"),
-        ("is the one you have", "\r"),
+        ("version, or enter", f"{NEW}\r"),
+        ("is the one you have", ""),
+        ("version, or enter", "\r"),
         ("leave it as it is", "q"),
         host="nolist",
         save="wizard-no-list",
@@ -320,7 +325,7 @@ def the_wizard_removes(box):
 def plain_terminals_get_numbers(box):
     env = {"TERM": "dumb"}
     result = box.play(("a number, or enter for 1", "9\r"), ("a number from 1 to", "\r"), env=env, save="numbers")
-    result.ok("upstreamer 0.13.1 is installed")
+    result.ok(f"upstreamer {NEW} is installed")
     if "\x1b" in result.raw:
         raise Failed("a dumb terminal got escapes")
     result = box.play(("leave it as it is", "q"), env={"NO_COLOR": "1"}, save="no-color")
@@ -331,8 +336,8 @@ def plain_terminals_get_numbers(box):
 
 @home
 def an_interrupt_leaves_nothing(box):
-    result = box.play((" of ", CTRL_C), args=["--yes", "--to", box.bin], host="slow")
-    result.ended(130)
+    with stand_in.held("ok") as download:
+        box.play((" of ", CTRL_C), args=["--yes", "--to", box.bin], host=download.name).ended(130)
     nothing_left(box)
 
 
@@ -355,13 +360,13 @@ in_parts(home, 3)
 def says_why_a_release_cannot_be_had(box):
     for host, text in {
         "portal": "a web page came back instead. a network that wants you to sign in",
-        "portal-for-files": "a web page came back instead of the checksums of 0.13.1",
-        "unreadable": "the list of checksums of 0.13.1 can't be read",
-        "unlisted": "release 0.13.1 has no list of checksums",
-        "elsewhere": "release 0.13.1 has no program for",
+        "portal-for-files": f"a web page came back instead of the checksums of {NEW}",
+        "unreadable": f"the list of checksums of {NEW} can't be read",
+        "unlisted": f"release {NEW} has no list of checksums",
+        "elsewhere": f"release {NEW} has no program for",
     }.items():
         box.install(host=host).fails(text)
-    box.install("--version", "0.13.0", host="portal").fails("instead of the checksums of 0.13.0")
+    box.install("--version", OLD, host="portal").fails(f"instead of the checksums of {OLD}")
     nothing_left(box)
 
 
@@ -405,7 +410,7 @@ def removes_only_what_it_made(box):
 @home
 def keeps_files_with_names_like_its_own(box):
     box.sh('mkdir -p "$1"; for n in new old; do echo "$n" >"$1/.upstreamer.$n"; done', box.bin)
-    box.install("--version", "0.13.0").ok()
+    box.install("--version", OLD).ok()
     box.install().ok("moving it to")
     box.install("uninstall").ok("upstreamer is removed")
     if box.sh('cat "$1/.upstreamer.new" "$1/.upstreamer.old"; ls -A "$1" | wc -l', box.bin).split() != ["new", "old", "2"]:
@@ -415,41 +420,37 @@ def keeps_files_with_names_like_its_own(box):
 @home
 def one_that_fails_leaves_the_other_alone(box):
     """Two begin on an empty machine. One is done while the other downloads what will not run."""
-    loser = {}
-    thread = threading.Thread(target=lambda: loser.update(said=box.install(host="slow-broken")))
-    thread.start()
-    time.sleep(1.5)
-    box.install().ok("0.13.1 is installed")
-    thread.join()
-    loser["said"].fails("does not run on this machine")
-    box.is_version("0.13.1", f"{box.bin}/upstreamer")
+    with stand_in.held("broken") as download, Meanwhile(box.install, host=download.name) as loser:
+        download.wait()
+        box.install().ok(f"{NEW} is installed")
+        download.go()
+    loser.said.fails("does not run on this machine")
+    box.is_version(NEW, f"{box.bin}/upstreamer")
     box.has(f"{box.share}/receipt", f"{box.share}/uninstall.sh")
     no_staging(box, box.home)
 
 
 @home
 def only_one_changes_things_at_a_time(box):
-    # the first stops in the middle, for as long as the file "wait" is there
+    # the first stops when it puts the program in place, for as long as the file "wait" is there
     waits = f"{box.home}/waits"
     box.sh("""mkdir "$1"; touch "$HOME/wait"
-printf '#!/bin/sh\ntouch "$HOME/there"; while [ -e "$HOME/wait" ]; do sleep 0.1; done; PATH=%s exec ln "$@"\n' "$PATH" >"$1/ln"
+printf '#!/bin/sh\ncase $2 in */upstreamer) touch "$HOME/there"; while [ -e "$HOME/wait" ]; do sleep 0.1; done ;; esac
+PATH=%s exec ln "$@"\n' "$PATH" >"$1/ln"
 chmod +x "$1/ln" """, waits)  # fmt: skip
-    first = {}
-    thread = threading.Thread(target=lambda: first.update(said=box.install(path=f"{waits}:{box.path}")))
-    thread.start()
-    box.sh('n=0; while [ ! -e "$HOME/there" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done')
-    try:
-        for args in ([], ["--version", "0.13.0"], ["uninstall"]):
-            box.install(*args).fails("the installer is already at work here, as process")
-    finally:
-        box.sh('rm "$HOME/wait"')
-        thread.join()
-    first["said"].ok("0.13.1 is installed")
-    box.is_version("0.13.1", f"{box.bin}/upstreamer")
+    with Meanwhile(box.install, path=f"{waits}:{box.path}") as first:
+        try:
+            until(box, '[ -e "$HOME/there" ]')
+            for args in ([], ["--version", OLD], ["uninstall"]):
+                box.install(*args).fails("the installer is already at work here, as process")
+        finally:
+            box.sh('rm "$HOME/wait"')
+    first.said.ok(f"{NEW} is installed")
+    box.is_version(NEW, f"{box.bin}/upstreamer")
     # one that is gone, or whose number another process has by now, holds nothing up
     for holder in ("gone 999999 then", "gone 1 then", ""):
         box.sh(f'echo "{holder}" >"$1/lock"', box.share)
-        box.install("--version", "0.13.0").ok("0.13.0 is")
+        box.install("--version", OLD).ok(f"{OLD} is")
     box.install("uninstall").ok("upstreamer is removed")
     nothing_left(box)
 
@@ -468,8 +469,8 @@ def does_not_run_what_others_can_change(box):
 chmod 755 "$1/upstreamer"; chmod 777 "$1" """, box.bin)  # fmt: skip
     ran = f"{box.home}/ran"
     box.install("--dry-run").fails("a build that is no release")
-    box.install("update", "--dry-run").ok("moving it to 0.13.1")
-    box.play(("version unknown", ""), ("update to 0.13.1", "q")).ok("nothing was changed")
+    box.install("update", "--dry-run").ok(f"moving it to {NEW}")
+    box.play(("version unknown", ""), (f"update to {NEW}", "q")).ok("nothing was changed")
     box.lacks(ran)
     box.sh('chmod 755 "$1"; chmod 777 "$1/upstreamer"', box.bin)
     box.play(("version unknown", ""), ("leave it", "q")).ok("nothing was changed")
@@ -506,13 +507,18 @@ def paths_it_prints_can_be_typed(box):
 def the_real_releases(box):
     """From github itself: the redirect to the newest, its checksums, its programs and its feed."""
     program = f"{box.bin}/upstreamer"
-    box.install("--version", "0.13.0", host=None).ok("0.13.0 is installed").never("not from github")
-    box.is_version("0.13.0", program)
+    box.install("--version", OLD, host=None).ok(f"{OLD} is installed").never("not from github")
+    box.is_version(OLD, program)
     box.play(("another version", ["2", ENTER]), ("which version?", "q"), ("another version", "q"), host=None).ok(
         ", the newest"
     )
-    box.install(host=None).ok("moving it to")
-    box.sh('"$1" example | grep -q version', program)
+    said = box.install(host=None).ok("moving it to")
+    # the newest there may be newer than the one this repository follows
+    newest = box.sh('"$1" --version', program).split()[-1]
+    said.ok(f"moving it to {newest}", f"upstreamer {newest} is installed")
+    box.install("--version", OLD, host=None).ok(f"this is a downgrade, from {newest} to {OLD}")
+    box.is_version(OLD, program)
+    box.install("update", host=None).ok(f"upstreamer {newest} is installed")
     box.install("--version", "0.12.1", host=None).fails("has no program")
     box.install("--version", "0.13.999", host=None).fails("there is no release 0.13.999")
     box.install("uninstall", host=None).ok("upstreamer is removed")
@@ -524,14 +530,14 @@ def the_real_releases(box):
 
 @machine
 def root_installs_for_everyone(box):
-    box.install(host="older").ok("upstreamer 0.13.0 is installed in /usr/local/bin").never("sudo", "PATH")
+    box.install(host="older").ok(f"upstreamer {OLD} is installed in /usr/local/bin").never("sudo", "PATH")
     box.sh("upstreamer example | grep -q version")
-    box.install().ok("moving it to 0.13.1")
-    box.is_version("0.13.1", "/usr/local/bin/upstreamer")
-    box.install(host="rejects").ok("0.15.0 is installed")
+    box.install().ok(f"moving it to {NEW}")
+    box.is_version(NEW, "/usr/local/bin/upstreamer")
+    box.install(host="rejects").ok(f"{REJECTS} is installed")
     box.sh("mkdir -p /etc/upstreamer; echo mine >/etc/upstreamer/config.toml")
-    box.install("--version", "0.13.1").fails("0.13.1 does not accept the config", "nothing was changed")
-    box.is_version("0.15.0", "/usr/local/bin/upstreamer")
+    box.install("--version", NEW).fails(f"{NEW} does not accept the config", "nothing was changed")
+    box.is_version(REJECTS, "/usr/local/bin/upstreamer")
     box.install("uninstall").ok("your config and certificates were kept", "rm -r /etc/upstreamer")
     box.has("/etc/upstreamer/config.toml", "/usr/local/bin")
     box.lacks("/usr/local/bin/upstreamer", box.share)
@@ -582,15 +588,15 @@ def sudo_is_asked_for_when_it_is_needed(box):
     result = box.play(
         ("for everyone, in /usr/local/bin", ["2", ENTER]), ("password", "swim\r"), host="older", save="install-sudo"
     )
-    result.ok("/usr/local/bin belongs to root", "sudo sh files.sh add /usr/local/bin/upstreamer", "upstreamer 0.13.0 is installed in /usr/local/bin")
+    result.ok("/usr/local/bin belongs to root", "sudo sh files.sh add /usr/local/bin/upstreamer", f"upstreamer {OLD} is installed in /usr/local/bin")
     if box.sh("stat -c %U /usr/local/bin/upstreamer") != "root":
         raise Failed("the program does not belong to root")
     # the wrong password three times
     result = box.play(
-        ("update to 0.13.1", ENTER), *[("password", "sink\r")] * 3, save="sudo-refused"
+        (f"update to {NEW}", ENTER), *[("password", "sink\r")] * 3, save="sudo-refused"
     )
     result.fails("this did not work: sudo sh files.sh begin")
-    box.is_version("0.13.0", "/usr/local/bin/upstreamer")
+    box.is_version(OLD, "/usr/local/bin/upstreamer")
     box.play(("another version", ["3", ENTER]), ("?", ENTER), ("password", "swim\r")).ok("upstreamer is removed")
     box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
     # and without a password there is nothing to ask
@@ -604,7 +610,7 @@ def sudo_is_asked_for_when_it_is_needed(box):
 def a_user_sets_up_a_service(box):
     result = box.play(("as a service", ENTER), host="older", save="install-service")
     result.ok("doas systemctl enable --now upstreamer", "answers on port 80", "doas vi /etc/upstreamer/config.toml")
-    box.play(("update to 0.13.1", ENTER), save="wizard-service-user").ok("handed its sockets to 0.13.1")
+    box.play((f"update to {NEW}", ENTER), save="wizard-service-user").ok(f"handed its sockets to {NEW}")
     box.install("uninstall").ok("stopped and removed the service")
     box.lacks(UNIT, "/usr/local/bin/upstreamer")
 
@@ -622,13 +628,13 @@ def runs_as_a_service(box):
     first = main_pid(box)
     box.install("--service", host="older").ok("already running")
     with Visitors(box):
-        box.install().ok("handed its sockets to 0.13.1. no connection was refused")
+        box.install().ok(f"handed its sockets to {NEW}. no connection was refused")
     second = main_pid(box)
-    if first == second or running(box) != "0.13.1":
+    if first == second or running(box) != NEW:
         raise Failed("the service still runs the old program")
     with Visitors(box):
-        box.install("--version", "0.13.0").ok("downgrade", "handed its sockets")
-    if running(box) != "0.13.0":
+        box.install("--version", OLD).ok("downgrade", "handed its sockets")
+    if running(box) != OLD:
         raise Failed("the service did not go back")
     no_staging(box, "/usr/local/bin")
     box.install("uninstall").ok("stopped and removed the service", "were kept")
@@ -652,17 +658,17 @@ def runs_as_a_service(box):
 def a_version_the_service_cannot_take(box):
     box.install("--service").ok()
     with Visitors(box):
-        said = box.install(host="rejects").fails("0.15.0 does not accept the config", "unknown step", "nothing was changed")
-        said.never("0.15.0 is installed")
-        box.is_version("0.13.1", "/usr/local/bin/upstreamer")
-        box.install(host="stays").fails("did not switch to 0.16.0", "cannot hand over", "0.13.1 is back in place", "--restart")
-        box.is_version("0.13.1", "/usr/local/bin/upstreamer")
+        said = box.install(host="rejects").fails(f"{REJECTS} does not accept the config", "unknown step", "nothing was changed")
+        said.never(f"{REJECTS} is installed")
+        box.is_version(NEW, "/usr/local/bin/upstreamer")
+        box.install(host="stays").fails(f"did not switch to {STAYS}", "cannot hand over", f"{NEW} is back in place", "--restart")
+        box.is_version(NEW, "/usr/local/bin/upstreamer")
         # the way back leaves a service that reloads
         box.sh("systemctl reload upstreamer")
         box.install().ok("already in")
-    box.install("--restart", host="stays").fails("0.13.1 is back in place, and the service restarted")
-    box.sh("sleep 1; systemctl is-active upstreamer")
-    if running(box) != "0.13.1":
+    box.install("--restart", host="stays").fails(f"{NEW} is back in place, and the service restarted")
+    until(box, ANSWERS)
+    if running(box) != NEW:
         raise Failed("the service was not brought back")
 
 
@@ -677,7 +683,8 @@ name = "other"
 hosts = ["*"]
 routes = [{ respond.body = "other" }]
 C
-systemd-run --unit=other nginx run --config /tmp/taken.toml; sleep 1""")
+systemd-run --unit=other nginx run --config /tmp/taken.toml""")
+    until(box, ANSWERS)
     said = box.install("--service").ok("port 80 is taken", "port 8080 instead", "port 443 is taken", "answers on port 8080")
     if box.sh("command -v ss || true"):
         said.ok("port 80 is taken by nginx")
@@ -687,7 +694,7 @@ systemd-run --unit=other nginx run --config /tmp/taken.toml; sleep 1""")
 @service
 def takes_over_what_the_readme_installed(box):
     # its steps by hand: the program, a config and a unit
-    box.sh(f"""cd /tmp; curl -fsSo upstreamer {box.host}/ok/releases/download/v0.13.0/upstreamer-x86_64-linux
+    box.sh(f"""cd /tmp; curl -fsSo upstreamer {box.host}/ok/releases/download/v{OLD}/upstreamer-x86_64-linux
 install -m 755 upstreamer /usr/local/bin/upstreamer; mkdir /etc/upstreamer
 cat >{CONFIG} <<'C'
 version = 1
@@ -703,11 +710,12 @@ ExecStart=/usr/local/bin/upstreamer run --config {CONFIG} --reload-socket %t/ups
 ExecReload=/usr/local/bin/upstreamer reload --reload-socket %t/upstreamer/reload
 RuntimeDirectory=upstreamer
 C
-systemctl daemon-reload; systemctl start upstreamer; sleep 1""")
+systemctl daemon-reload; systemctl start upstreamer""")
+    until(box, ANSWERS)
     box.install("uninstall").fails("this script did not install /usr/local/bin/upstreamer", f"rm {UNIT}")
     with Visitors(box):
-        box.install().ok("upstreamer 0.13.0 is in", "handed its sockets to 0.13.1")
-    if running(box) != "0.13.1":
+        box.install().ok(f"upstreamer {OLD} is in", f"handed its sockets to {NEW}")
+    if running(box) != NEW:
         raise Failed("the service still runs the old program")
     box.install("uninstall").fails("a service that the installer did not make", f"rm {UNIT}")
     box.has("/usr/local/bin/upstreamer", box.share, UNIT)
@@ -805,7 +813,7 @@ def purge_leaves_what_it_did_not_make(box):
     box.has("/etc/upstreamer/key.pem")
     box.lacks(CONFIG, UNIT, "/usr/local/bin/upstreamer")
     # the program was here before the service, and stays
-    box.sh(f"curl -fsSo /usr/local/bin/upstreamer {box.host}/ok/releases/download/v0.13.1/upstreamer-x86_64-linux; chmod 755 /usr/local/bin/upstreamer")
+    box.sh(f"curl -fsSo /usr/local/bin/upstreamer {box.host}/ok/releases/download/v{NEW}/upstreamer-x86_64-linux; chmod 755 /usr/local/bin/upstreamer")
     box.install("--service").ok("already in", "the service runs")
     box.install("uninstall").ok("stopped and removed the service", "/usr/local/bin/upstreamer stays")
     box.has("/usr/local/bin/upstreamer")
@@ -846,7 +854,7 @@ for size in $(seq 4 4 60); do
   umount /usr/local/share
 done
 [ $done -gt 0 ] && [ $failed -gt 0 ] || bad "$done went well and $failed did not"
-echo fine""", box.host, patience=600)
+echo fine""", box.host, patience=1800)
     if not said.endswith("fine"):
         raise Failed(said)
 
@@ -855,11 +863,11 @@ echo fine""", box.host, patience=600)
 def leaving_at_the_restart_question_goes_back(box):
     box.install("--service").ok()
     with Visitors(box):
-        result = box.play(("the newest version is 0.16.0", ENTER), ("can't switch", CTRL_C), host="stays", save="wizard-ctrl-c")
+        result = box.play((f"the newest version is {STAYS}", ENTER), ("can't switch", CTRL_C), host="stays", save="wizard-ctrl-c")
     result.ended(130)
-    box.is_version("0.13.1", "/usr/local/bin/upstreamer")
+    box.is_version(NEW, "/usr/local/bin/upstreamer")
     no_staging(box, "/usr/local")
-    result.ended(130, "0.13.1 is back in place, and it never stopped serving")
+    result.ended(130, f"{NEW} is back in place, and it never stopped serving")
     box.sh("systemctl reload upstreamer")
 
 
@@ -874,18 +882,18 @@ PATH=/usr/bin:/bin exec systemctl "$@"
 C
 chmod +x /tmp/dies/systemctl""")
     box.install(path=f"/tmp/dies:{box.path}").ended(137)
-    if running(box) != "0.13.0":
+    if running(box) != OLD:
         raise Failed("the service switched")
-    result = box.play(("the last update did not finish: the service still runs 0.13.0", ""), ("finish the update to 0.13.1", ENTER),
+    result = box.play((f"the last update did not finish: the service still runs {OLD}", ""), (f"finish the update to {NEW}", ENTER),
                       save="wizard-unfinished")  # fmt: skip
-    result.ok("handed its sockets to 0.13.1")
-    if running(box) != "0.13.1":
+    result.ok(f"handed its sockets to {NEW}")
+    if running(box) != NEW:
         raise Failed("the service did not switch")
     no_staging(box, "/usr/local")
     # and without anybody to ask
-    box.install("--version", "0.13.0", path=f"/tmp/dies:{box.path}").ended(137)
-    box.install("--version", "0.13.0").ok("the last update did not finish", "handed its sockets to 0.13.0")
-    if running(box) != "0.13.0":
+    box.install("--version", OLD, path=f"/tmp/dies:{box.path}").ended(137)
+    box.install("--version", OLD).ok("the last update did not finish", f"handed its sockets to {OLD}")
+    if running(box) != OLD:
         raise Failed("the service did not switch")
 
 
@@ -896,10 +904,10 @@ def the_wizard_with_a_service(box):
     result = box.play(("as a service that is running", ENTER), save="wizard-service")
     result.ok("the service goes on serving", "handed its sockets")
     result = box.play(
-        ("the newest version is 0.16.0", ENTER), ("can't switch", [DOWN, ENTER]), host="stays", save="wizard-stays"
+        (f"the newest version is {STAYS}", ENTER), ("can't switch", [DOWN, ENTER]), host="stays", save="wizard-stays"
     )
-    result.fails("0.13.1 is back in place")
-    result = box.play(("the newest version is 0.15.0", ENTER), host="rejects", save="wizard-rejects")
+    result.fails(f"{NEW} is back in place")
+    result = box.play((f"the newest version is {REJECTS}", ENTER), host="rejects", save="wizard-rejects")
     result.fails("does not accept the config")
     result = box.play(
         ("it is the newest version", ["j", ENTER]), ("?", ENTER), save="uninstall-service"
@@ -931,13 +939,41 @@ def no_staging(box, place):
         raise Failed(f"left behind: {left}")
 
 
+ANSWERS = "curl -sS -o /dev/null http://127.0.0.1/"
+
+
+def until(box, test):
+    """Waits for what a shell command tests, however long the machine takes."""
+    deadline = time.monotonic() + PATIENCE
+    while box.sh(f"{test} && echo yes", check=False)[-3:] != "yes":
+        if time.monotonic() > deadline:
+            raise Failed(f"it never came to this: {test}")
+        time.sleep(0.2)
+
+
+class Meanwhile:
+    """Runs the installer beside the scenario. `said` is its result, after the block."""
+
+    def __init__(self, install, **options):
+        self.pool = ThreadPoolExecutor(1)
+        self.run = self.pool.submit(install, **options)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.pool.shutdown()
+        if not self.run.exception():
+            self.said = self.run.result()
+
+
 def main_pid(box):
     return box.sh("systemctl show -p MainPID upstreamer").split("=")[1]
 
 
 def running(box):
     """The version of the program the service's process runs."""
-    for version in ("0.13.0", "0.13.1"):
+    for version in (OLD, NEW):
         try:
             box.is_version(version, f"/proc/{main_pid(box)}/exe")
             return version
@@ -949,8 +985,8 @@ def running(box):
 class Visitors:
     """Asks the service for a page on a new connection, over and over, and counts the failures."""
 
-    LOOP = """i=0; bad=0; while [ ! -e /tmp/enough ]; do i=$((i + 1))
-      curl -fsS -m 5 -o /dev/null http://127.0.0.1/ 2>>/tmp/why || bad=$((bad + 1)); done
+    LOOP = """i=0; bad=0; while [ ! -e /tmp/enough ] || [ $i -lt 5 ]; do i=$((i + 1))
+      curl -fsS -m 60 -o /dev/null http://127.0.0.1/ 2>>/tmp/why || bad=$((bad + 1)); done
       rm /tmp/enough; echo "$i $bad"; [ $bad = 0 ] || cat /tmp/why"""
 
     def __init__(self, box):
@@ -961,13 +997,13 @@ class Visitors:
         self.thread.start()
 
     def loop(self):
-        self.said = self.box.sh(self.LOOP, patience=600)
+        self.said = self.box.sh(self.LOOP, patience=3600)
 
     def __exit__(self, kind, *_):
         self.box.sh("touch /tmp/enough")
         self.thread.join()
         count, bad, *why = self.said.split(maxsplit=2)
-        if kind is None and (int(count) < 5 or int(bad)):
+        if kind is None and int(bad):
             raise Failed(f"{bad} of {count} requests failed: {why}")
 
 
@@ -986,7 +1022,7 @@ exit $s
 # all of it, since entering a container hundreds of times takes minutes. It does every $EVERY-th
 # step from $FIRST on, so the steps can be shared out.
 KILLS = """
-program=$1 share=$2 killer=$3 old=$4 new=$5; shift 5
+program=$1 share=$2 killer=$3 older=$4 new=$5; shift 5
 export COUNT="$HOME/count" REAL_PATH="$PATH"
 mkdir "$HOME/killers"
 for c in mkdir mv ln rm rmdir chmod systemctl; do
@@ -1009,15 +1045,15 @@ clean() {
 n=$FIRST
 while :; do
   # an update that dies, and the next run
-  installer "$@" --version 0.13.0 || bad "0.13.0 did not install"
+  installer "$@" --version "$older" || bad "$older did not install"
   died=no
   if dies "$@"; then died=yes; fi
   installer "$@" || bad "the next run failed"
-  [ "$(sum "$program")" = "$new" ] || bad "the next run did not end with 0.13.1"
+  [ "$(sum "$program")" = "$new" ] || bad "the next run did not end with the newest"
   clean
   if [ $# -gt 0 ]; then
     pid=$(systemctl show -p MainPID upstreamer)
-    [ "$(sum "/proc/${pid#MainPID=}/exe")" = "$new" ] || bad "the service does not run 0.13.1"
+    [ "$(sum "/proc/${pid#MainPID=}/exe")" = "$new" ] || bad "the service does not run the newest"
   fi
   # a removal that dies, and the next one
   if dies uninstall; then died=yes; fi
@@ -1037,15 +1073,12 @@ echo "$n steps"
 
 
 def killed_anywhere(box, when, *args, first=1, every=1):
-    sums = {}
-    for version in ("0.13.0", "0.13.1"):
-        [name] = [path.name for path in (stand_in.Host.releases / version).iterdir() if path.name != "SHA256SUMS"]
-        sums[version] = hashlib.sha256((stand_in.Host.releases / version / name).read_bytes()).hexdigest()
+    [program] = [path for path in (stand_in.Host.releases / NEW).iterdir() if path.name != "SHA256SUMS"]
     settings = box.settings("ok", {"KILL": when, "FIRST": first, "EVERY": every}, None, None)
     exports = " ".join(f"{key}='{value}'" for key, value in settings.items() if value)
     said = box.sh(
         f"{installer_of(box)} export INSTALLER {exports}; {KILLS}",
-        f"{box.bin}/upstreamer", box.share, KILLER, sums["0.13.0"], sums["0.13.1"], *args, patience=600,
+        f"{box.bin}/upstreamer", box.share, KILLER, OLD, hashlib.sha256(program.read_bytes()).hexdigest(), *args, patience=1800,
     )  # fmt: skip
     # the shell mentions each process that was killed
     said = said.splitlines()[-1]
@@ -1115,15 +1148,15 @@ def containers(server, engine, tools):
 
 def main():
     args = sys.argv[1:]
-    releases = args.pop(0)
-    stand_in.Host.releases = Path(releases)
+    releases = args[0]
+    del args[:3]
     if args[:1] == ["--containers"]:
         _, engine, tools, *names = args
-        server = stand_in.start(releases, 8390, "0.0.0.0")
+        server = stand_in.start(releases, OLD, NEW, 8390, "0.0.0.0")
         jobs = containers(server, engine, tools)
     else:
         names = args
-        server = stand_in.start(releases)
+        server = stand_in.start(releases, OLD, NEW)
         jobs = here(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     jobs = [job for job in jobs if not names or any(job[0].startswith(name) for name in names)]
