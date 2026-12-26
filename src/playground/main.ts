@@ -316,7 +316,8 @@ function told(one: Diagnostic): HTMLElement {
 }
 
 function judge(diagnostics: Diagnostic[]): void {
-  const [first] = diagnostics;
+  // Warnings may stand before the mistake that stops it.
+  const first = diagnostics.find((one) => one.severity === "error") ?? diagnostics[0];
   if (!first) return;
   const { line } = first;
   const fix = line === null ? undefined : fixFor(first, editor.text.split("\n")[line - 1] ?? "");
