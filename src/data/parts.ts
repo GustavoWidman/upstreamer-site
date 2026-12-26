@@ -10,6 +10,7 @@ export const PARTS: Record<string, PartName> = {
   https: "seal",
   "static-files": "files",
   "load-balancing": "manifold",
+  caching: "accumulator",
   "rate-limits": "limit",
   "body-limits": "throat",
   errors: "relief",

@@ -2,7 +2,7 @@
  * One part of the machine standing alone in a small canvas. All parts of a page share a single
  * renderer, because a phone allows a page few WebGL contexts, and each canvas gets a copy.
  */
-import { cross, type Solid, solidOf, STRIDE, TAU, type Vec3 } from "./geometry";
+import { cross, type Solid, solidOf, STRIDE, TAU, upright, type Vec3 } from "./geometry";
 import * as made from "./parts";
 import {
   Batch,
@@ -49,6 +49,7 @@ const rotor = (blade: () => Solid, count: number, piece: Piece & { gear?: number
 ];
 const thickWasher = (): Solid => made.washer(0.3);
 const throat = (): Solid => made.throat(0.7);
+const vessel = (): Solid => upright(made.accumulator());
 
 const ASSEMBLIES = {
   bell: alone(made.bell, -0.55, 0.2),
@@ -61,6 +62,7 @@ const ASSEMBLIES = {
   proxy: alone(made.proxy, -0.5, 0.2),
   manifold: alone(made.manifold, -0.5, 0.2),
   files: alone(made.files, -0.85, 0.3),
+  accumulator: { yaw: -0.6, pitch: 0.24, upright: true, pieces: [{ make: vessel }] },
   wheel: alone(made.wheel, -0.45, 0.18),
   seal: alone(made.seal, -0.55, 0.24),
   coupling: alone(made.coupling, -0.85, 0.28),

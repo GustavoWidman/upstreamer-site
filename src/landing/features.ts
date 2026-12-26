@@ -23,6 +23,11 @@ export const FEATURES: Feature[] = [
     says: "balancing by round robin, least requests, two choices or hash",
     href: "/docs/load-balancing",
   },
+  {
+    part: "accumulator",
+    says: "a cache in memory that goes on answering while your app is down",
+    href: "/docs/caching",
+  },
   { part: "limit", says: "rate limits, exact across cores", href: "/docs/rate-limits" },
   { part: "volute", says: "static files with precompressed copies", href: "/docs/static-files" },
   {

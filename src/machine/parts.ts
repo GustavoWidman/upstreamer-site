@@ -342,6 +342,38 @@ export const proxy = (): Solid => outlets([0.62, -0.62]);
 /** The same with five of them, one in each direction. */
 export const manifold = (): Solid => outlets(Array.from({ length: 5 }, (_, k) => (k * TAU) / 5));
 
+/** A vessel in the line, which fills as the pump runs and feeds the line when it stops. */
+export const accumulator = (): Solid =>
+  join(
+    lathe(
+      [
+        [0.2, 0.86],
+        [0.34, 0.86],
+        [0.36, 0.84],
+        [0.36, 0.76],
+        [0.27, 0.74],
+        [0.27, 0.62],
+        ...arc(0.46, 0.18, 0.44, 90, 0, 12),
+        [0.9, 0.09],
+        [1.1, 0.09],
+        [1.12, 0.07],
+        [1.12, -0.07],
+        [1.1, -0.09],
+        [0.9, -0.09],
+        ...arc(0.46, -0.18, 0.44, 0, -90, 12),
+        [0.27, -0.62],
+        [0.27, -0.74],
+        [0.36, -0.76],
+        [0.36, -0.84],
+        [0.34, -0.86],
+        [0.2, -0.86],
+        [0.2, 0.86],
+      ],
+      { crease: 40 },
+    ),
+    shift(bigBolts(14, 1.01), 0, 0, 0.09),
+  );
+
 /** A step that answers from a directory: a stack of plates. */
 export const files = (): Solid =>
   join(

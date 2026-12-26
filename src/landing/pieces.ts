@@ -18,6 +18,7 @@ export const CASING = {
   proxy: { middle: 0, spare: true },
   files: { middle: 0, spare: true },
   manifold: { middle: 0, spare: true },
+  accumulator: { middle: 0, spare: true },
   relief: { middle: 0, spare: true },
 } satisfies Record<string, Piece>;
 
