@@ -381,7 +381,8 @@ body:has(.machine[data-machine="on"]) .still {
 .file pre,
 .file code,
 .file output {
-  font-size: 13px;
+  /* The longest line is 25 em with its number, and fits the narrowest phones. */
+  font-size: min(13px, (100vw - 32px) / 25);
   line-height: 17px;
 }
 .file > div {
