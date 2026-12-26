@@ -160,13 +160,22 @@ def knows_a_program_it_did_not_install(box):
     box.has(program)
     box.install().ok(f"upstreamer {OLD} is in", f"moving it to {NEW}")
     box.sh('rm -r "$1"; printf "#!/bin/sh\\nexit 1\\n" >"$2"', box.share, program)
-    box.install().fails("a build that is no release")
+    box.install().fails("is none of the releases")
     box.install("update").ok()
     box.is_version(NEW, program)
     # by asking it
     box.install(host="future").ok()
     box.sh('rm -r "$1"', box.share)
     box.install(host="future").ok(f"upstreamer {FUTURE} is already in")
+    # a build that calls itself a release is none, whatever it says
+    for own in (f'echo "# mine" >>"$1"', """printf '#!/bin/sh\necho other 3.4.1\n' >"$1" """):
+        box.sh(f'rm -rf "$2"; {own}', program, box.share)
+        mine = box.sh('cat "$1"', program)
+        for args in ([], ["--version", OLD], ["install"], ["--dry-run"]):
+            box.install(*args).fails("is none of the releases", "nothing was changed", "sh -s -- update")
+        if box.sh('cat "$1"', program) != mine:
+            raise Failed("the build was replaced")
+        box.install("update", host="future").ok(f"moving it to {FUTURE}")
 
 
 @home
@@ -380,7 +389,6 @@ def removes_only_what_it_made(box):
         # the receipt was edited to name a directory of the user, or a file
         "is no program that the installer makes": ('sed -i.b "s|^program=.*|program=$HOME/mine|" "$2/receipt"', "mine"),
         "is no program": ('sed -i.b "s|^program=.*|program=$HOME/mine/letter|" "$2/receipt"', "mine/letter"),
-        "is named as a directory": ('mkdir "$HOME/empty"; echo "dir=$HOME/empty" >>"$2/receipt"', "empty"),
         "is not the receipt of this place": ('sed -i.b "s|^scope=.*|scope=system|" "$2/receipt"', "mine/letter"),
         # the program is another one now, or its directory leads elsewhere
         "was changed or replaced": ('echo "my own build" >"$1"', ".local/bin/upstreamer"),
@@ -404,7 +412,58 @@ def removes_only_what_it_made(box):
         box.has(f"{box.home}/{kept}", f"{box.home}/mine/letter")
         if box.tree() != before:
             raise Failed(f"{text}: something was changed:\n{box.tree()}")
-        box.sh('rm -r "$HOME/.local" "$HOME/mine"; for d in empty other moved; do rm -rf "$HOME/$d"; done')
+        box.sh('rm -r "$HOME/.local" "$HOME/mine"; for d in other moved; do rm -rf "$HOME/$d"; done')
+
+
+@home
+def a_directory_that_is_gone_stops_nothing(box):
+    box.install("--to", f"{box.home}/up/bin").ok()
+    box.sh('rm -r "$HOME/up"')
+    box.install("--to", box.bin).ok("installed in ~/.local/bin")
+    # and one that the receipt has no business with stays, even when it is empty
+    box.sh('mkdir "$HOME/empty"; echo "dir=$HOME/empty" >>"$1/receipt"', box.share)
+    box.install("uninstall").ok("upstreamer is removed")
+    nothing_left(box)
+    box.has(f"{box.home}/empty")
+
+
+@home
+def the_uninstaller_needs_its_receipt(box):
+    box.install().ok()
+    box.sh("""mkdir "$HOME/mine"; cp "$1/uninstall.sh" "$HOME/mine"
+for f in lock.json lock.mdb letter; do echo hi >"$HOME/mine/$f"; done""", box.share)
+    before = box.tree()
+    for run in ("sh uninstall.sh", "sh uninstall.sh --purge", "sh <uninstall.sh", ": >receipt; sh uninstall.sh; s=$?; rm receipt; (exit $s)"):
+        said = box.sh(f'cd "$HOME/mine"; {run}; echo "ended with $?"')
+        if "nothing was removed" not in said or "ended with 1" not in said or "is removed" in said:
+            raise Failed(f"{run}:\n{said}")
+        if box.tree() != before:
+            raise Failed(f"{run}: something was changed:\n{box.tree()}")
+
+
+@home
+def a_receipt_that_names_nothing(box):
+    program = f"{box.bin}/upstreamer"
+    box.install().ok()
+    box.sh(': >"$1/receipt"; echo hi >"$1/lock.json"', box.share)
+    box.install("--version", OLD).ok("downgrade")
+    box.is_version(OLD, program)
+    box.install("uninstall").ok("upstreamer is removed")
+    box.lacks(program)
+    if box.sh('ls -A "$1"', box.share) != "lock.json":
+        raise Failed("a file that is not the installer's is gone, or one of its own stayed")
+
+
+@home
+def a_program_that_is_a_link(box):
+    program = f"{box.bin}/upstreamer"
+    box.install("--version", OLD).ok()
+    box.sh('rm -r "$2"; mkdir "$HOME/real"; mv "$1" "$HOME/real"; ln -s "$HOME/real/upstreamer" "$1"', program, box.share)
+    box.install().fails(f"{program} is a link to", "/real/upstreamer", "update --to", f"rm {program}")
+    box.is_version(OLD, program)
+    box.lacks(box.share)
+    box.install("update", "--to", f"{box.home}/real").ok(f"moving it to {NEW}")
+    box.is_version(NEW, program)
 
 
 @home
@@ -468,7 +527,7 @@ def does_not_run_what_others_can_change(box):
     box.sh("""mkdir -p "$1"; printf '#!/bin/sh\ntouch "%s/ran"; echo upstreamer 0.13.9\n' "$HOME" >"$1/upstreamer"
 chmod 755 "$1/upstreamer"; chmod 777 "$1" """, box.bin)  # fmt: skip
     ran = f"{box.home}/ran"
-    box.install("--dry-run").fails("a build that is no release")
+    box.install("--dry-run").fails("is none of the releases")
     box.install("update", "--dry-run").ok(f"moving it to {NEW}")
     box.play(("version unknown", ""), (f"update to {NEW}", "q")).ok("nothing was changed")
     box.lacks(ran)
@@ -564,7 +623,7 @@ def root_leaves_no_door_open(box):
 def root_does_not_run_a_program_of_someone_else(box):
     box.sh("""printf '#!/bin/sh\ntouch /tmp/ran; echo upstreamer 0.13.9\n' >/usr/local/bin/upstreamer
 chmod 755 /usr/local/bin/upstreamer; chown 1234 /usr/local/bin/upstreamer""")
-    box.install("--dry-run").fails("a build that is no release")
+    box.install("--dry-run").fails("is none of the releases")
     box.play(("version unknown", ""), ("leave it", "q")).ok("nothing was changed")
     box.lacks("/tmp/ran")
     # nor takes its word from a receipt that somebody else wrote
@@ -573,6 +632,43 @@ chmod 755 /usr/local/bin/upstreamer; chown 1234 /usr/local/bin/upstreamer""")
     box.sh('chown 1234 "$1/receipt"', box.share)
     box.install("uninstall").fails("can be changed by others than root")
     box.has("/usr/local/bin/upstreamer")
+
+
+@machine
+def root_on_a_mac(box):
+    """Only named one: it goes as far as saying where the program would go."""
+    box.sh("""mkdir /tmp/mac; cd /tmp/mac
+printf '#!/bin/sh\ncase $1 in -m) echo arm64 ;; *) echo Darwin ;; esac\n' >uname
+printf '#!/bin/sh\necho 15.1\n' >sw_vers
+chmod 755 uname sw_vers""")
+    said = box.install("--dry-run", host="future", path=f"/tmp/mac:{box.path}")
+    said.ok("aarch64-darwin", "/usr/local/bin/upstreamer").never(".local")
+
+
+@machine
+def root_works_where_nobody_else_can(box):
+    box.sh("mkdir -m 777 /open; mkdir -m 1777 /sticky; mkdir /srv/etc; echo mine >/srv/etc/victim")
+    box.install(before="export TMPDIR=/open; ").fails("everybody may move what is in /open", "nothing was changed", "TMPDIR=")
+    box.lacks("/usr/local/bin/upstreamer", box.share)
+    box.install(before="export TMPDIR=/sticky; ", host="older").ok()
+    # the receipt's directory of somebody else, who put a link where root would write
+    box.sh('chown 1234 "$1"; ln -s /srv/etc/victim "$1/receipt.next"', box.share)
+    box.install().fails(f"{box.share} belongs to another user than root", "nothing was changed", "chown -R 0")
+    box.install("uninstall").fails("belongs to another user than root")
+    box.is_version(OLD, "/usr/local/bin/upstreamer")
+    if box.sh("cat /srv/etc/victim") != "mine":
+        raise Failed("root wrote through the link")
+
+
+@machine
+def an_update_keeps_capabilities(box):
+    if not box.sh("command -v setcap || true"):
+        return
+    box.install(host="older").ok()
+    box.sh("setcap cap_net_bind_service=+ep /usr/local/bin/upstreamer")
+    box.install().ok(f"moving it to {NEW}").never("setcap")
+    if "cap_net_bind_service" not in box.sh("getcap /usr/local/bin/upstreamer"):
+        raise Failed("the capability is gone")
 
 
 @machine
@@ -604,6 +700,26 @@ def sudo_is_asked_for_when_it_is_needed(box):
     box.install().ok("sudo sh files.sh add", "installed in /usr/local/bin")
     box.sh("sh /usr/local/share/upstreamer-installer/uninstall.sh")
     box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
+
+
+@sudoer
+def a_user_is_told_how_to_give_capabilities_back(box):
+    box.install("--to", box.bin, host="older").ok()
+    program = f"{box.bin}/upstreamer"
+    box.sh('setcap cap_net_bind_service=+ep "$1"', program, root=True)
+    said = box.install("--to", box.bin).ok(f"moving it to {NEW}", "sudo setcap ").output
+    [line] = [line for line in said.splitlines() if "sudo setcap " in line]
+    box.sh(line.replace("sudo ", ""), root=True)
+    if "cap_net_bind_service" not in box.sh('getcap "$1"', program, root=True):
+        raise Failed(f"this gave nothing back: {line}")
+
+
+@doer
+def a_user_with_doas_is_told_of_doas(box):
+    box.sh("echo 'permit visitor' | tee /etc/doas.conf >/etc/doasrc", root=True)
+    box.install("--service", env={"UPSTREAMER_VERSION": OLD}).fails(
+        "doas wants a password", f"| doas sh -s -- --version {OLD} --service"
+    ).never("sudo")
 
 
 @doer
@@ -689,6 +805,115 @@ systemd-run --unit=other nginx run --config /tmp/taken.toml""")
     if box.sh("command -v ss || true"):
         said.ok("port 80 is taken by nginx")
     said.ok("curl http://localhost:8080")
+
+
+@service
+def only_port_443_is_taken(box):
+    box.install("--no-service").ok()
+    box.sh("""cp /usr/local/bin/upstreamer /usr/bin/nginx; cat >/tmp/taken.toml <<'C'
+version = 1
+listen.http = ["0.0.0.0:443"]
+[[sites]]
+name = "other"
+hosts = ["*"]
+routes = [{ respond.body = "other" }]
+C
+systemd-run --unit=other nginx run --config /tmp/taken.toml""")
+    until(box, "curl -sS -o /dev/null http://127.0.0.1:443/")
+    box.install("--service").ok("port 443 is taken", "answers on port 80").never(" too.")
+
+
+def by_hand(box, *lines):
+    """The program in the installer's place, and a service of somebody for it, with these lines."""
+    box.install("--no-service", host="older").ok()
+    unit = "\n".join(lines)
+    box.sh(f"""mkdir -p /etc/upstreamer; upstreamer example >/dev/null
+printf 'version = 1\n[[sites]]\nname = "app"\nhosts = ["*"]\nroutes = [{{ respond.body = "mine" }}]\n' >{CONFIG}
+cat >{UNIT} <<'C'
+[Service]
+ExecStart=/usr/local/bin/upstreamer run --config {CONFIG} --reload-socket %t/upstreamer/reload
+RuntimeDirectory=upstreamer
+{unit}
+C
+systemctl daemon-reload; systemctl restart upstreamer""")
+    until(box, ANSWERS)
+
+
+RELOADS = "ExecReload=/usr/local/bin/upstreamer reload --reload-socket %t/upstreamer/reload"
+
+
+@service
+def a_service_that_systemd_would_lose(box):
+    """Its unit has no type, so systemd does not listen when the process names its successor."""
+    by_hand(box, RELOADS, "Restart=on-failure")
+    first = main_pid(box)
+    with Visitors(box):
+        box.install().fails("can't switch", "NotifyAccess=none", "nothing was changed", "--restart")
+        box.install("--dry-run").ok("this needs --restart", "nothing was changed")
+        box.play((f"update to {NEW}", ENTER), ("can't switch", ""), (f"keep {OLD}", [DOWN, ENTER])).ok("nothing was changed")
+    box.is_version(OLD, "/usr/local/bin/upstreamer")
+    if main_pid(box) != first:
+        raise Failed("the service was restarted")
+    said = box.play((f"update to {NEW}", ENTER), ("can't switch", ENTER), save="wizard-restart")
+    said.ok(f"the service restarted with {NEW}").never("no connection was refused")
+    until(box, ANSWERS)
+    if running(box) != NEW:
+        raise Failed("the service does not run the new program")
+    box.install("--version", OLD, "--restart").ok(f"the service restarted with {OLD}")
+    until(box, ANSWERS)
+    if running(box) != OLD:
+        raise Failed("the service does not run the older program")
+
+
+@service
+def a_reload_that_does_not_do_it(box):
+    # one that ends the service, and one that does nothing: systemd calls both a success
+    by_hand(box, "NotifyAccess=main", "ExecReload=/bin/kill $MAINPID")
+    said = box.install().fails("ended after the reload", f"{OLD} is back in place, and the service restarted with it")
+    said.never("no connection was refused")
+    until(box, ANSWERS)
+    if running(box) != OLD:
+        raise Failed("the service was not brought back")
+    box.sh(f"sed -i 's|^ExecReload=.*|ExecReload=/bin/true|' {UNIT}; systemctl daemon-reload")
+    with Visitors(box):
+        said = box.install().fails("still runs the program before", f"{OLD} is back in place, and it never stopped")
+    said.never("no connection was refused")
+    box.is_version(OLD, "/usr/local/bin/upstreamer")
+    no_staging(box, "/usr/local")
+
+
+@service
+def a_unit_deleted_by_hand(box):
+    for reload in ("true", "systemctl daemon-reload"):
+        if reload != "true" and "systemd 255" in box.sh("systemctl --version"):
+            # this version now and then crashes when the unit of a running service is gone
+            continue
+        box.install("--service").ok()
+        box.sh(f"rm {UNIT}; {reload}; systemctl is-active upstreamer")
+        box.install("uninstall").ok("stopped and removed the service")
+        if box.sh("systemctl is-active upstreamer || true") == "active":
+            raise Failed("the service still runs")
+        box.lacks("/usr/local/bin/upstreamer", "/etc/systemd/system/multi-user.target.wants/upstreamer.service")
+    box.install("--service").ok()
+    box.sh(f"systemctl stop upstreamer; rm {UNIT}")
+    box.install("uninstall").ok("upstreamer is removed").never("stopped")
+
+
+@service
+def a_dry_run_sees_the_config(box):
+    box.install("--service", "--dry-run").ok(f"files.sh add {CONFIG}")
+    box.sh(f"mkdir /etc/upstreamer; printf 'version = 1\n' >{CONFIG}")
+    box.install("--service", "--dry-run").ok(f"keeping the config in {CONFIG}").never(f"add {CONFIG}", "port 80")
+    box.lacks(UNIT, "/usr/local/bin/upstreamer")
+
+
+@service
+def a_temporary_directory_that_runs_nothing(box):
+    # the program is tried there when others can write to the place it goes to
+    box.sh("mkdir /still; mount -t tmpfs -o noexec,mode=1777 tmpfs /still; chmod g+w /usr/local/bin")
+    box.install(before="export TMPDIR=/still; ").fails("no program may run from /still", "nothing was changed", "TMPDIR=")
+    box.lacks("/usr/local/bin/upstreamer", box.share)
+    box.install(before="export TMPDIR=/root; ").ok()
 
 
 @service
@@ -890,6 +1115,22 @@ chmod +x /tmp/dies/systemctl""")
     if running(box) != NEW:
         raise Failed("the service did not switch")
     no_staging(box, "/usr/local")
+    # the version that runs is the one that a question offers to keep
+    box.install("--version", OLD, path=f"/tmp/dies:{box.path}").ended(137)
+    result = box.play((f"update to {STAYS}", ["2", ENTER]), ("can't switch", ""), (f"keep {NEW}", [DOWN, ENTER]), host="stays")
+    result.fails(f"{NEW} is back in place")
+    box.is_version(NEW, "/usr/local/bin/upstreamer")
+    # a service that has started since runs the new one, and that is what a failure goes back to
+    box.install("--version", OLD, path=f"/tmp/dies:{box.path}").ended(137)
+    box.sh("systemctl restart upstreamer")
+    until(box, ANSWERS)
+    box.play((f"upstreamer {OLD}", ""), ("leave it", "q")).ok("nothing was changed").never("did not finish", "finish the update")
+    box.install(host="stays").fails(f"{OLD} is back in place").never("did not finish")
+    box.is_version(OLD, "/usr/local/bin/upstreamer")
+    if running(box) != OLD:
+        raise Failed("the service runs another version")
+    no_staging(box, "/usr/local")
+    box.install().ok(f"handed its sockets to {NEW}")
     # and without anybody to ask
     box.install("--version", OLD, path=f"/tmp/dies:{box.path}").ended(137)
     box.install("--version", OLD).ok("the last update did not finish", f"handed its sockets to {OLD}")
