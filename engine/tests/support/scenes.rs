@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 /// nothing listens on. The program keeps what it stores
 /// from one request to the next, and a trace is always of the first, so no two requests of a
 /// scene may ask a cached step for the same thing.
+#[derive(Clone)]
 pub struct Scene {
     pub name: &'static str,
     pub config: Value,
@@ -16,6 +17,7 @@ pub struct Scene {
     pub requests: Vec<Request>,
 }
 
+#[derive(Clone)]
 pub struct Request {
     pub method: &'static str,
     pub url: &'static str,
@@ -58,6 +60,19 @@ pub const PORTS: [&str; 10] = [
 ];
 
 pub fn scenes() -> Vec<Scene> {
+    let mut scenes = scenes_in_memory();
+    let cached = scenes.iter().find(|scene| scene.name == CACHED).unwrap();
+    let mut on_disk = cached.clone();
+    on_disk.name = "the response cache on disk";
+    on_disk.config["cache"] = json!({ "path": "@dir@/cache", "size": "10GiB" });
+    scenes.push(on_disk);
+    scenes
+}
+
+/// The scene that asks the response cache for everything it does.
+pub const CACHED: &str = "the response cache";
+
+fn scenes_in_memory() -> Vec<Scene> {
     vec![
         Scene {
             name: "rewrites, variables and headers",
@@ -398,7 +413,7 @@ pub fn scenes() -> Vec<Scene> {
             ],
         },
         Scene {
-            name: "the response cache",
+            name: CACHED,
             config: json!({ "sites": [{
                 "name": "blog", "hosts": ["blog.example"],
                 "routes": [

@@ -133,8 +133,9 @@ fn field<'a>(head: &'a str, name: &str) -> Option<&'a str> {
 pub struct Program(Child);
 
 impl Program {
-    /// Runs `config.json` of `dir` and waits until every port of `ports` answers.
-    pub fn start(dir: &Dir, ports: &[u16]) -> Program {
+    /// Runs `config.json` of `dir` and waits until every port of `ports` answers and `said` is
+    /// in the log.
+    pub fn start(dir: &Dir, ports: &[u16], said: &str) -> Program {
         let log = std::fs::File::create(dir.path().join("log")).expect("a log file");
         let child = Command::new(program())
             .args(["run", "config.json", "--workers", "1"])
@@ -146,14 +147,15 @@ impl Program {
             .expect("the program starts");
         let mut program = Program(child);
         let since = Instant::now();
-        while !ports
-            .iter()
-            .all(|&port| TcpStream::connect(("127.0.0.1", port)).is_ok())
+        let log = || std::fs::read_to_string(dir.path().join("log")).unwrap_or_default();
+        while !log().contains(said)
+            || !ports
+                .iter()
+                .all(|&port| TcpStream::connect(("127.0.0.1", port)).is_ok())
         {
             let ended = program.0.try_wait().expect("a child to wait for");
             if ended.is_some() || since.elapsed() > PATIENCE {
-                let log = std::fs::read_to_string(dir.path().join("log"));
-                panic!("the program does not serve: {ended:?} {log:?}");
+                panic!("the program does not serve: {ended:?} {:?}", log());
             }
             std::thread::sleep(Duration::from_millis(10));
         }
