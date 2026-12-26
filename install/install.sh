@@ -767,7 +767,9 @@ find_version() {
       if is_version "${word#v}"; then FOUND_VERSION=${word#v}; return; fi
     done
   fi
-  for candidate in $(list_releases | cut -d ' ' -f 1) 0.13.1 0.13.0; do
+  known=$(list_releases | cut -d ' ' -f 1)
+  if [ -z "$known" ]; then find_newest; known=$NEWEST; fi
+  for candidate in $known $SILENT; do
     if pick "$candidate" && [ "$WANTED" = "$FOUND_SUM" ]; then FOUND_VERSION=$candidate; return; fi
   done
 }
@@ -1001,8 +1003,15 @@ switch_service() {
 }
 
 is_up() {
-  # systemd before 253 does not know the unit's type, and does not wait for the program to be ready
-  case $(systemctl show -p Type upstreamer 2>/dev/null) in *=notify*) ;; *) sleep 1 ;; esac
+  # systemd before 253 does not know the unit's type, and does not wait for the program to be ready:
+  # it is when it takes reloads
+  case $(systemctl show -p Type upstreamer 2>/dev/null) in *=notify*) seconds=0 ;; *) seconds=10 ;; esac
+  while [ "$seconds" -gt 0 ]; do
+    sleep 1
+    if ! systemctl is-active --quiet upstreamer; then return 1; fi
+    if look test -S /run/upstreamer/reload; then return 0; fi
+    seconds=$((seconds - 1))
+  done
   systemctl is-active --quiet upstreamer
 }
 
@@ -1474,6 +1483,8 @@ main() {
   REPO=${UPSTREAMER_TEST_RELEASES:-https://github.com/GustavoWidman/upstreamer}
   # The first release that carries programs.
   OLDEST=0.13.0
+  # Those that can't be asked for their version. Every later one can, so this list is complete.
+  SILENT="0.13.1 0.13.0"
   EVERYONE=/usr/local/bin ETC=/etc/upstreamer UNIT=/etc/systemd/system/upstreamer.service
   FROM="curl -fsSL $SITE"
   if ! has curl && has wget; then FROM="wget -qO- $SITE"; fi
@@ -1787,33 +1798,41 @@ born() {
 
 lock() {
   mine="$run $pid $(born "$pid")" tries=0
-  # with -C, a file that is there makes the redirection fail
-  until (set -C; : >"$share/lock") 2>/dev/null; do
+  while :; do
     tries=$((tries + 1))
-    if ! there "$share/lock"; then
+    if ! write "$share/lock.$run" "$mine" 2>/dev/null; then
+      rm -f "$share/lock.$run"
       # the run before this one may have taken the directory with it
-      if [ "$tries" -lt 5 ] && mkdir -p "$share" 2>/dev/null; then continue; fi
+      if [ "$tries" -lt 5 ] && [ ! -d "$share" ] && mkdir -p "$share" 2>/dev/null; then continue; fi
       stop "could not write to $share." "is the file system full, or read only?"
     fi
+    # A link is there with its text, or not at all. A file system without links gets a copy, which
+    # with -C fails on a file that is there.
+    if ln "$share/lock.$run" "$share/lock" 2>/dev/null; then break; fi
+    if [ "$tries" -gt 3 ] && (set -C; cat "$share/lock.$run" >"$share/lock") 2>/dev/null; then break; fi
+    if ! there "$share/lock"; then
+      if [ "$tries" -lt 9 ]; then continue; fi
+      rm -f "$share/lock.$run"
+      stop "could not make $share/lock." "is the file system full, or read only?"
+    fi
     holder=$(cat "$share/lock" 2>/dev/null)
-    # one that is just being written has no text yet
+    # a copy that is just being written has no text yet
     if [ -z "$holder" ] && [ "$tries" -lt 3 ]; then sleep 1; continue; fi
     # shellcheck disable=SC2086 # its three words
     set -- $holder
     if [ "$tries" -gt 9 ] || { [ $# = 3 ] && [ "$(born "$2")" = "$3" ]; }; then
+      rm -f "$share/lock.$run"
       stop "the installer is already at work here, as process ${2:-unknown}." \
         "nothing was changed. run this again when that one is done."
     fi
     # Its run is gone. Whoever moves the file away has it, and gives back one that was not it.
-    if mv "$share/lock" "$share/lock.$run" 2>/dev/null; then
-      if [ "$(cat "$share/lock.$run")" != "$holder" ]; then ln "$share/lock.$run" "$share/lock" 2>/dev/null; fi
-      rm -f "$share/lock.$run"
+    if mv "$share/lock" "$share/lock.$run.gone" 2>/dev/null; then
+      if [ "$(cat "$share/lock.$run.gone")" != "$holder" ]; then ln "$share/lock.$run.gone" "$share/lock" 2>/dev/null; fi
+      rm -f "$share/lock.$run.gone"
     fi
   done
-  if ! write "$share/lock" "$mine"; then
-    rm -f "$share/lock"
-    stop "could not write to $share. is the disk full?"
-  fi
+  # and with them what runs that were cut off here left. one that is alive writes its own again
+  (set +f; rm -f "$share"/lock.*)
 }
 
 locked() { [ "$(cat "$share/lock" 2>/dev/null | cut -d ' ' -f 1)" = "$run" ]; }
