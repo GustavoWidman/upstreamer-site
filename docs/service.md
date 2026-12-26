@@ -27,6 +27,8 @@ On Linux the installer offers to set this up. These are the same steps by hand.
    RuntimeDirectory=upstreamer
    RuntimeDirectoryMode=0700
    StateDirectory=upstreamer
+   CacheDirectory=upstreamer
+   CacheDirectoryMode=0700
    AmbientCapabilities=CAP_NET_BIND_SERVICE
    CapabilityBoundingSet=CAP_NET_BIND_SERVICE
    LimitNOFILE=1048576
@@ -76,4 +78,4 @@ sudo rm /etc/systemd/system/upstreamer.service
 sudo systemctl daemon-reload
 ```
 
-Stop the service before you delete its unit, as above. Your config stays in `/etc/upstreamer`, and certificates and other state in `/var/lib/upstreamer`.
+Stop the service before you delete its unit, as above. Your config stays in `/etc/upstreamer`, certificates and other state in `/var/lib/upstreamer`, and [a cache on disk](/docs/caching#keep-it-on-disk) in `/var/cache/upstreamer`.

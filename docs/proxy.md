@@ -72,7 +72,7 @@ By default, upstreamer waits 5 seconds for a connection to the origin and sets n
 
 ## Ask the app less often
 
-`proxy.cache = true` keeps the responses that your app allows to be kept, and answers from memory. [Cache what your app answers](/docs/caching) has the rest.
+`proxy.cache = true` keeps the responses that your app allows to be kept, and answers later requests with them. [Cache what your app answers](/docs/caching) has the rest.
 
 ## Add a second origin
 
