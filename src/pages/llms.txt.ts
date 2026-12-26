@@ -17,7 +17,7 @@ export const GET: APIRoute = async () => {
   return new Response(
     `# upstreamer
 
-> A reverse proxy and web server for Linux and macOS: HTTP/1.1, HTTP/2 and HTTP/3, automatic certificates, load balancing, rate limits and static files, set up with one TOML or JSON file. The current version is ${VERSION}.
+> A reverse proxy and web server for Linux and macOS: HTTP/1.1, HTTP/2 and HTTP/3, automatic certificates, load balancing, a response cache, rate limits and static files, set up with one TOML or JSON file. The current version is ${VERSION}.
 
 Install it with \`${INSTALL_COMMAND}\`. The source is at ${REPOSITORY}.
 
