@@ -86,6 +86,15 @@ export function fragment(root: string): Fragment {
         when: { path: [...Object.values(SIDECARS), ETAG_SIDECAR].map((suffix) => `*${suffix}`) },
         error: 404,
       },
+      // The front page asks this of the server that sent it, and shows the words it gets.
+      {
+        name: "hello",
+        when: { path: "/hello" },
+        routes: [
+          { headers: { "Cache-Control": "no-store" } },
+          { respond: { body: "hello, port {remote_port}. this is upstreamer.\n" } },
+        ],
+      },
       // One address per page: no trailing slash and no `index.html`.
       {
         name: "slash",

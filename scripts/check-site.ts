@@ -100,6 +100,13 @@ async function checkAnswers(): Promise<void> {
   }
   expect((await get("/install.sh")).body.equals(installer), "/install.sh is not the installer");
 
+  const hello = await get("/hello?again");
+  expect(
+    /^hello, port \d+\. this is upstreamer\.\n$/.test(hello.body.toString()),
+    "/hello is not answered",
+  );
+  expect(hello.headers.get("cache-control") === "no-store", "/hello may be cached");
+
   const etag = page.headers.get("etag") ?? "";
   expect(etag !== "", "/ has no ETag");
   expect((await get("/", { "If-None-Match": etag })).status === 304, "/ is sent twice");
