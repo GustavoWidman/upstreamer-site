@@ -158,7 +158,7 @@ leave() {
 give_back() {
   old=$(receipt "$SHARE" old) back=$(receipt "$SHARE" old_version)
   if needs_root; then $ROOT_QUIETLY sh files.sh "$LEAVE"; else sh files.sh "$LEAVE"; fi </dev/null >/dev/null 2>&1
-  if [ -z "$old" ] || [ "$LEAVE" = finish ]; then return; fi
+  if [ -z "$old" ] || [ "$LEAVE" != cancel ]; then return; fi
   gap
   if [ -e "$old" ]; then
     say "the service still runs ${back:-the old version}, and the new program is in place already."
@@ -375,10 +375,12 @@ look() {
 }
 
 find_root() {
-  USER_ID=$(id -u) ROOT='' ROOT_NAME='' ROOT_QUIETLY=false
+  USER_ID=$(id -u) ROOT='' ROOT_NAME='' ROOT_QUIETLY=false AS_ROOT="sudo "
+  if [ "$USER_ID" = 0 ]; then AS_ROOT=; fi
   for name in sudo doas; do
     if has "$name"; then
       ROOT_NAME=$name ROOT_QUIETLY="$name -n"
+      if [ "$USER_ID" != 0 ]; then AS_ROOT="$name "; fi
       # Without a person to type a password, a prompt would hang or fail with a riddle.
       if [ "$HAS_TTY" = yes ] && [ -t 1 ]; then ROOT=$name; else ROOT="$name -n"; fi
       return
@@ -400,7 +402,7 @@ require_root() {
       "run this as root, or install for yourself alone: $AGAIN --no-service --to ~/.local/bin"
   fi
   die "$1 needs root, and $ROOT_NAME wants a password that nobody is here to type." \
-    "run it as root:  $FROM | sudo sh${ARGUMENTS:+ -s --$ARGUMENTS}"
+    "run it as root:  $FROM | $ROOT_NAME sh${ARGUMENTS:+ -s --$ARGUMENTS}"
 }
 
 has() { command -v "$1" >/dev/null 2>&1; }
@@ -712,16 +714,19 @@ find_installed() {
 }
 
 # SERVICE is none, stopped or running, of a unit called upstreamer; the rest is what it runs.
+# FOLLOWS says whether systemd listens when the process names the one that takes over from it. If
+# not, systemd takes the end of the old process for the end of the service.
 find_service() {
-  SERVICE=none SERVICE_PROGRAM='' SERVICE_UNIT='' CONFIG=''
+  FOLLOWS=yes SERVICE=none SERVICE_PROGRAM='' SERVICE_UNIT='' CONFIG=''
   if on_systemd; then
-    known=$(systemctl show -p LoadState -p ActiveState -p FragmentPath -p ExecStart upstreamer 2>&1) || known="could not: $known"
+    known=$(systemctl show -p LoadState -p ActiveState -p NotifyAccess -p FragmentPath -p ExecStart upstreamer 2>&1) || known="could not: $known"
     case $LF$known in
       *"$LF"LoadState=not-found*) return ;;
       *"$LF"LoadState=*) SERVICE=stopped ;;
       *) die "systemd did not say whether there is a service called upstreamer: ${known#could not: }" \
         "without knowing that, nothing was changed. see what \"systemctl status upstreamer\" says, then run this again." ;;
     esac
+    case $LF$known in *"$LF"NotifyAccess=none*) FOLLOWS=no ;; esac
     SERVICE_UNIT=$(printf '%s\n' "$known" | sed -n 's/^FragmentPath=//p')
     case $LF$known in *"$LF"ActiveState=active* | *"$LF"ActiveState=reloading*) SERVICE=running ;; esac
     # shellcheck disable=SC2046 # no line of it is wanted whole
@@ -735,6 +740,13 @@ find_service() {
       shift
     done
   fi
+}
+
+# Does the service's process run this very file? 0 is yes, 1 no, and 2 that it can't be seen.
+service_runs() {
+  main=$(systemctl show -p MainPID upstreamer 2>/dev/null)
+  look test -e "/proc/${main#MainPID=}/exe" || return 2
+  look test "/proc/${main#MainPID=}/exe" -ef "$1"
 }
 
 serves_found() { [ "$SERVICE" != none ] && same_file "$SERVICE_PROGRAM" "$FOUND"; }
@@ -751,10 +763,10 @@ trusted() {
   done
 }
 
-# FOUND_VERSION, or empty when it can't be known: from the receipt, from the program itself if it
-# is safe to run, or from the checksums of the releases.
+# FOUND_VERSION, or empty when it can't be known: from the receipt, from the program itself if it is
+# safe to run, or from the checksums of the releases. IS_RELEASE is no for a build of somebody else.
 find_version() {
-  FOUND_SUM=$(sha256 "$FOUND") FOUND_VERSION=
+  FOUND_SUM=$(sha256 "$FOUND") FOUND_VERSION='' IS_RELEASE=yes
   [ -n "$FOUND_SUM" ] || die "could not read $FOUND." "run this as somebody who may."
   for was in '' was_ old_; do
     if [ "$RECEIPT" = yes ] && [ "$(receipt "$SHARE" "${was}sum")" = "$FOUND_SUM" ]; then
@@ -764,7 +776,11 @@ find_version() {
   done
   if trusted "$FOUND" && said=$("$FOUND" --version 2>/dev/null </dev/null); then
     for word in $said; do
-      if is_version "${word#v}"; then FOUND_VERSION=${word#v}; return; fi
+      if is_version "${word#v}"; then
+        FOUND_VERSION=${word#v}
+        if ! pick "$FOUND_VERSION" || [ "$WANTED" != "$FOUND_SUM" ]; then IS_RELEASE=no; fi
+        return
+      fi
     done
   fi
   known=$(list_releases | cut -d ' ' -f 1)
@@ -772,6 +788,7 @@ find_version() {
   for candidate in $known $SILENT; do
     if pick "$candidate" && [ "$WANTED" = "$FOUND_SUM" ]; then FOUND_VERSION=$candidate; return; fi
   done
+  IS_RELEASE=no
 }
 
 found_name() { printf 'upstreamer%s' "${FOUND_VERSION:+ $FOUND_VERSION}"; }
@@ -885,13 +902,21 @@ ensure_program() {
   if [ -n "$FOUND" ] && [ "$SERVICE" = running ] && serves_found; then KEEP=yes; fi
   if [ "$FOUND_SUM" = "$WANTED" ]; then
     if ! unfinished; then return; fi
+    if [ "$KEEP" = yes ] && [ -n "$PENDING" ]; then need_restart; fi
     open_files
     if [ "$KEEP" = yes ] && [ -n "$(receipt "$SHARE" old)" ]; then switch_or_go_back; fi
     return
   fi
+  if [ -L "$PROGRAM" ]; then
+    to=$(real_path "$PROGRAM")
+    set -- "to have a program of its own there, remove the link first: rm $(quoted "$PROGRAM")"
+    case $to in */upstreamer) set -- "to update where it leads: $AGAIN update --to $(quoted "${to%/*}")" "$@" ;; esac
+    die "$PROGRAM is a link to $to, and this script puts nothing over a link." "$@"
+  fi
   if [ -n "$FOUND_VERSION" ] && older "$VERSION" "$FOUND_VERSION"; then
     say "this is a downgrade, from $FOUND_VERSION to $VERSION."
   fi
+  if [ "$KEEP" = yes ]; then need_restart; fi
 
   if [ "$DRY" = yes ]; then
     gap
@@ -916,37 +941,66 @@ ensure_program() {
   if [ "$DRY" != yes ]; then
     # what somebody else could swap is not run as root
     if ! trusted "$staged"; then staged=$TMP/upstreamer; chmod 755 "$staged"; fi
-    "$staged" example >/dev/null 2>"$TMP/said" </dev/null ||
+    "$staged" example >/dev/null 2>"$TMP/said" </dev/null
+    ended=$?
+    if [ "$ended" = 126 ] && [ "$staged" = "$TMP/upstreamer" ]; then
+      die "no program may run from ${TMP%/*}, and $VERSION is tried there before it is put in place." \
+        "nothing was changed. name another directory: $FROM | TMPDIR=$(quoted "${HOME:-/root}") sh"
+    fi
+    [ "$ended" = 0 ] ||
       die "$VERSION does not run on this machine: $(tail -n 1 "$TMP/said")" "nothing was changed."
   fi
   if [ -n "$FOUND" ] && [ "$SCOPE" = system ] && { [ -n "$CONFIG" ] || [ -d "$ETC" ]; }; then
     if [ -z "$CONFIG" ]; then CONFIG=$ETC/config.toml; fi
-    if [ "$DRY" = yes ] || [ "$(fact config)" = there ]; then
+    if [ "$(fact config)" = there ]; then
       check_config "$staged" || die "$VERSION does not accept the config in $CONFIG:" "" \
         "$(cat "$TMP/check")" "" "nothing was changed. fix the config, or pick another version."
     fi
   fi
 
   if [ -z "$FOUND" ]; then put add "$PROGRAM"; return; fi
+  if [ "$KEEP" = yes ]; then LEAVE=cancel; fi
+  rights=$(rights_of "$PROGRAM")
   put replace "$PROGRAM"
+  if [ "$DRY" != yes ] && [ "$(rights_of "$PROGRAM")" != "$rights" ]; then
+    say "the old program had rights that a new file does not get, like using ports below 1024. to give them back:"
+    say "  ${AS_ROOT}setcap $(quoted "$rights") $(quoted "$PROGRAM")"
+  fi
   if [ "$KEEP" = yes ]; then switch_or_go_back; fi
 }
 
-# What files.sh saw: "config" is there or absent, "unit" is ours, taken or absent.
-fact() { sed -n "s/^$1=//p" "$TMP/facts" 2>/dev/null; }
+# The capabilities of a file, as setcap takes them.
+rights_of() {
+  has getcap || return 0
+  got=$(getcap "$1" 2>/dev/null)
+  got=${got#"$1"} got=${got# }
+  printf '%s' "${got#= }"
+}
+
+# What files.sh saw: "config" is there or absent, "unit" is ours, taken or absent. In a dry run it
+# is as far as this run can see.
+fact() {
+  if [ "$DRY" != yes ]; then sed -n "s/^$1=//p" "$TMP/facts" 2>/dev/null; return; fi
+  spot=$UNIT
+  if [ "$1" = config ]; then spot=${CONFIG:-$ETC/config.toml}; fi
+  if ! look test -e "$spot" && ! look test -L "$spot" && [ ! -e "$spot" ]; then echo absent
+  elif [ "$1" = config ]; then echo there
+  elif [ "$(receipt "$SHARE" unit)" = "$UNIT" ] && [ "$(receipt "$SHARE" unit_sum)" = "$(sha256 "$UNIT")" ]; then echo ours
+  else echo taken; fi
+}
 
 switch_or_go_back() {
-  back=$(receipt "$SHARE" old_version)
+  back=$(receipt "$SHARE" old_version) LEAVE=cancel
   if switch_service; then LEAVE=finish; return; fi
   put cancel
   LOCKED=no
   problem="the service did not switch to $VERSION: $REASON"
-  if [ "$RESTART" = yes ]; then
+  if [ "$RESTART" = yes ] || ! systemctl is-active --quiet upstreamer; then
     # systemd refuses to start what failed a few times in a row, until it is told to forget that
     change systemctl reset-failed upstreamer 2>/dev/null
     if ! change systemctl restart upstreamer 2>"$TMP/error" || ! is_up; then
       die "$problem" "${back:-the version before it} is back in place, and the service did not start with it either." \
-        "journalctl -u upstreamer says why. once that is fixed: sudo systemctl start upstreamer"
+        "journalctl -u upstreamer says why. once that is fixed: ${AS_ROOT}systemctl start upstreamer"
     fi
     die "$problem" "${back:-the version before it} is back in place, and the service restarted with it."
   fi
@@ -968,38 +1022,86 @@ switching() { trap '' HUP INT TERM; }
 
 # Moves the running service to the program that is in place. REASON says why it did not.
 switch_service() {
-  switching
-  if change systemctl reload upstreamer 2>"$TMP/error"; then
-    LEAVE=finish
-    watch_signals
-    if [ "$DRY" != yes ]; then
-      say "the running service handed its sockets to $VERSION. no connection was refused."
+  REASON=
+  if [ "$FOLLOWS" = yes ]; then
+    switching
+    if change systemctl reload upstreamer 2>"$TMP/error" && switched; then
+      LEAVE=finish
+      watch_signals
+      if [ "$DRY" != yes ]; then
+        say "the running service handed its sockets to $VERSION. no connection was refused."
+      fi
+      return 0
     fi
-    return 0
+    watch_signals
+    if [ -z "$REASON" ]; then
+      REASON=$(systemctl show -p StatusText upstreamer 2>/dev/null)
+      case $REASON in
+        *failed*) REASON=${REASON#StatusText=} ;;
+        *) REASON="the reload failed. journalctl -u upstreamer says why"
+          if ! systemctl is-active --quiet upstreamer; then REASON="it ended after the reload"; fi ;;
+      esac
+    fi
+    # one that ended is not asked about: it goes back to the version that ran
+    if [ "$RESTART" != yes ] && [ "$ASKING" = yes ] && systemctl is-active --quiet upstreamer; then ask_restart; fi
   fi
-  watch_signals
-  REASON=$(systemctl show -p StatusText upstreamer 2>/dev/null)
-  case $REASON in
-    *failed*) REASON=${REASON#StatusText=} ;;
-    *) REASON="the reload failed. journalctl -u upstreamer says why" ;;
-  esac
-  if [ "$RESTART" != yes ] && [ "$ASKING" = yes ]; then
-    gap
-    say "the service can't switch to $VERSION by a reload: $REASON"
-    menu "" "restart it|open connections close, new ones wait a moment" \
-      "keep ${FOUND_VERSION:-the old version}|it is still serving"
-    if [ "$CHOICE" = 1 ]; then RESTART=yes; fi
-  fi
-  [ "$RESTART" = yes ] || return 1
+  if [ "$RESTART" != yes ] && [ "$DRY" != yes ]; then return 1; fi
   switching
-  if ! change systemctl restart upstreamer 2>"$TMP/error" || ! is_up; then
+  if ! change systemctl restart upstreamer 2>"$TMP/error" || { [ "$DRY" != yes ] && ! is_up; }; then
     watch_signals
     REASON="it did not start. journalctl -u upstreamer says why"
     return 1
   fi
   LEAVE=finish
   watch_signals
-  say "the service restarted with $VERSION."
+  if [ "$DRY" != yes ]; then say "the service restarted with $VERSION."; fi
+}
+
+# Is the service up after the reload, with the new program?
+switched() {
+  if [ "$DRY" = yes ]; then return 0; fi
+  # a reload that only sends a signal is over before the new program has taken over
+  seen='' tries=0
+  while [ "$tries" -lt 30 ]; do
+    tries=$((tries + 1))
+    if ! systemctl is-active --quiet upstreamer; then REASON="it ended after the reload"; return 1; fi
+    # which program it runs can be hidden, and then being up for a while has to do
+    service_runs "$PROGRAM"
+    case $? in 0) return 0 ;; 2) if [ -n "$seen" ]; then return 0; fi; seen=once ;; esac
+    sleep 1
+  done
+  REASON="it took the reload and still runs the program before"
+  return 1
+}
+
+ask_restart() {
+  gap
+  say "the service can't switch to $VERSION by a reload: $REASON"
+  menu "" "restart it|open connections close, new ones wait a moment" \
+    "keep ${back:-the old version}|it is still serving"
+  if [ "$CHOICE" = 1 ]; then RESTART=yes; fi
+}
+
+# Asks for a restart, or stops, before anything is changed when it is known that no reload will do.
+need_restart() {
+  if [ "$FOLLOWS" = yes ] || [ "$RESTART" = yes ]; then return; fi
+  back=$FOUND_VERSION
+  if [ -n "$PENDING" ]; then back=$PENDING_VERSION; fi
+  REASON="its unit does not let it tell systemd which process takes over (NotifyAccess=none)"
+  if [ "$DRY" = yes ]; then
+    say "the service can't switch to $VERSION by a reload: $REASON. this needs --restart."
+    return
+  fi
+  if [ "$ASKING" = yes ]; then
+    ask_restart
+    if [ "$RESTART" = yes ]; then gap; return; fi
+    gap
+    say "nothing was changed."
+    gap
+    exit 0
+  fi
+  die "the service can't switch to $VERSION by a reload: $REASON." \
+    "nothing was changed. to switch with a restart, which closes open connections: $AGAIN update --version $VERSION --restart"
 }
 
 is_up() {
@@ -1102,7 +1204,7 @@ ensure_service() {
   fi
   if [ "$SERVICE" != none ] && { [ "$SERVICE_UNIT" != "$UNIT" ] || [ "$(receipt "$SHARE" unit)" != "$UNIT" ]; }; then
     die "there is a service called upstreamer already, in $SERVICE_UNIT, and it is stopped." \
-      "this script did not make it, so it was left as it is. to start it: sudo systemctl enable --now upstreamer"
+      "this script did not make it, so it was left as it is. to start it: ${AS_ROOT}systemctl enable --now upstreamer"
   fi
 
   open_files
@@ -1119,8 +1221,10 @@ ensure_service() {
     if [ "$PORT" != 80 ] && [ "$PORT" != 0 ]; then say "the starting config uses port $PORT instead."; fi
     [ "$PORT" != 0 ] || die "ports 80, 8080, 8081 and 8888 are all taken." \
       "write $ETC/config.toml with a free one and run this again. upstreamer example prints a config."
+    too=
+    if [ "$PORT" != 80 ]; then too=" too"; fi
     if taken 443; then
-      say "port 443 is taken${TAKEN_BY:+ by $TAKEN_BY} too. a site with tls will need it."
+      say "port 443 is taken${TAKEN_BY:+ by $TAKEN_BY}$too. a site with tls will need it."
     fi
     if [ "$DRY" != yes ]; then
       write "$TMP/config.toml" "$(starting_config "$PORT")"
@@ -1146,7 +1250,7 @@ ensure_service() {
   if ! change systemctl enable --now upstreamer 2>"$TMP/error" || { [ "$DRY" != yes ] && ! is_up; }; then
     die "the service did not start. its last words:" "" \
       "$(look journalctl -u upstreamer -n 8 --no-pager -o cat || cat "$TMP/error")" "" \
-      "once that is fixed: sudo systemctl start upstreamer"
+      "once that is fixed: ${AS_ROOT}systemctl start upstreamer"
   fi
   if [ "$DRY" = yes ]; then return; fi
   SERVICE=running SERVICE_PROGRAM=$PROGRAM
@@ -1334,11 +1438,17 @@ show_installed() {
   else say "the newest version is $NEWEST"; fi
 }
 
+# Says that an update did not finish. When the service has started since, or does not run, there is
+# nothing left of it to do.
 say_pending() {
   if [ -z "$PENDING" ]; then return; fi
-  if [ "$SERVICE" = running ] && serves_found; then
-    say "the last update did not finish: the service still runs ${PENDING_VERSION:-the version before it}."
-  else say "the last update did not finish."; fi
+  if [ "$SERVICE" != running ] || ! serves_found; then PENDING=; return; fi
+  service_runs "$FOUND"
+  case $? in
+    0) PENDING= ;;
+    1) say "the last update did not finish: the service still runs ${PENDING_VERSION:-the version before it}." ;;
+    *) say "the last update did not finish: the service may still run ${PENDING_VERSION:-the version before it}." ;;
+  esac
 }
 
 # It is installed. Returns with a VERSION to move to, or 1 when there is nothing left to do.
@@ -1421,7 +1531,9 @@ chosen() {
 parse() {
   COMMAND='' ASKED_VERSION=${UPSTREAMER_VERSION:-} TO=${UPSTREAMER_INSTALL_DIR:-}
   SERVICE_WANTED=${UPSTREAMER_SERVICE:-} YES=${UPSTREAMER_YES:-} DRY=no PURGE=no RESTART=no
-  ARGUMENTS=
+  # the same as options, for a line to run as root, which does not get the environment
+  ARGUMENTS="${ASKED_VERSION:+ --version $(quoted "$ASKED_VERSION")}${TO:+ --to $(quoted "$TO")}"
+  case $SERVICE_WANTED in yes | 1 | true) ARGUMENTS="$ARGUMENTS --service" ;; no | 0 | false) ARGUMENTS="$ARGUMENTS --no-service" ;; esac
   while [ $# -gt 0 ]; do
     ARGUMENTS="$ARGUMENTS $(quoted "$1")"
     case $1 in
@@ -1491,8 +1603,9 @@ main() {
   AGAIN="$FROM | sh -s --"
   TMP='' DOWNLOAD='' TERMINAL='' SCOPE=user ROOT_SAID=no USER_ID='' ROOT_QUIETLY=false
   NEWEST='' FOUND_SUM='' FOUND_VERSION='' LEFTOVER='' REASON='' PORT='' KEEP=no
-  # whether this run holds the lock, and how files.sh is to end it when the run ends early
-  LOCKED=no LEAVE=cancel
+  # Whether this run holds the lock, and how files.sh is to end it when the run ends early: close
+  # leaves things as they are, cancel puts back the program the service runs, finish forgets it.
+  LOCKED=no LEAVE=close
   CR=$(printf '\r') LF='
 '
   USER_PATH=$PATH
@@ -1516,6 +1629,14 @@ main() {
   trap leave EXIT
   watch_signals
   TMP=$(mktemp -d) || die "could not make a temporary directory." "is ${TMPDIR:-/tmp} full, or read only?"
+  if [ "$(id -u)" = 0 ]; then
+    # shellcheck disable=SC2046 # the fields of a line
+    set -- $(ls -ldn "${TMP%/*}/.")
+    case $1 in
+      ????????w[!tT]*) die "everybody may move what is in ${TMP%/*}, so root should not work there." \
+        "nothing was changed. make it like /tmp with chmod +t, or name another: $FROM | TMPDIR=$(quoted "${HOME:-/root}") sh" ;;
+    esac
+  fi
   # The files to install are named from here, which keeps the commands that are shown short.
   cd "$TMP" || exit 1
   RUN=${TMP##*/} RUN=${RUN#tmp.}
@@ -1555,12 +1676,12 @@ main() {
       case $? in 1) gap; say "nothing was changed."; gap; exit 0 ;; 2) exit 0 ;; esac
       gap
     else
-      if [ -z "$FOUND_VERSION" ] && [ "$RECEIPT" = no ] && [ "$COMMAND" != update ] && [ "$YES" = no ]; then
-        die "$FOUND is a build that is no release, as far as can be told, and this script did not put it there." \
-          "to replace it with a release: $AGAIN update"
-      fi
       pick_wanted
       gap
+      if [ "$IS_RELEASE" = no ] && [ "$WANTED" != "$FOUND_SUM" ] && [ "$COMMAND" != update ]; then
+        die "$FOUND is none of the releases, and this script did not put it there." \
+          "nothing was changed. to replace it with $VERSION: $AGAIN update${ASKED_VERSION:+ --version $VERSION}"
+      fi
       say_pending
       if [ "$WANTED" = "$FOUND_SUM" ]; then say "$(found_name) is already in $(short "$FOUND")."
       else say "$(found_name) is in $(short "$FOUND"). moving it to $VERSION."; fi
@@ -1569,7 +1690,7 @@ main() {
   else
     pick_wanted
     # a mac belongs to one person, a server to nobody in particular
-    if [ -n "$HOME" ] && { [ "$PLATFORM" = aarch64-darwin ] || ! can_be_root; }; then
+    if [ -n "$HOME" ] && [ "$USER_ID" != 0 ] && { [ "$PLATFORM" = aarch64-darwin ] || ! can_be_root; }; then
       TO_DEFAULT=$HOME/.local/bin
     else TO_DEFAULT=$EVERYONE; fi
     if [ "$SERVICE_WANTED" = yes ]; then TO_DEFAULT=$EVERYONE; fi
@@ -1662,6 +1783,8 @@ load() {
   fi
   case $(value "$file" scope) in
     "$scope") ;;
+    # cut off, or empty: it names nothing
+    '') return 0 ;;
     *) stop "$file is not the receipt of this place: it says scope=$(value "$file" scope)." \
       "nothing was changed." ;;
   esac
@@ -1765,13 +1888,15 @@ make_dirs() {
   IFS=$before
 }
 
-# Removes the directories this install made and nothing is in, the deepest first.
+# Removes the directories this install made and nothing is in, the deepest first. One that is on the
+# way to nothing the receipt names, as after the program moved, is left.
 empty_dirs() {
   turned=
   each_dir turn
   before=$IFS IFS=$LF
   for directory in $turned; do
     IFS=$before
+    case $LF$share/$LF${place%/}/$LF$ETC/ in *"$LF$directory/"*) ;; *) continue ;; esac
     if [ ! -L "$directory" ] && [ -d "$directory" ]; then rmdir "$directory" 2>/dev/null; fi
   done
   IFS=$before
@@ -1800,19 +1925,19 @@ lock() {
   mine="$run $pid $(born "$pid")" tries=0
   while :; do
     tries=$((tries + 1))
-    if ! write "$share/lock.$run" "$mine" 2>/dev/null; then
-      rm -f "$share/lock.$run"
+    if ! write "$share/.lock.upstreamer.$run" "$mine" 2>/dev/null; then
+      rm -f "$share/.lock.upstreamer.$run"
       # the run before this one may have taken the directory with it
       if [ "$tries" -lt 5 ] && [ ! -d "$share" ] && mkdir -p "$share" 2>/dev/null; then continue; fi
       stop "could not write to $share." "is the file system full, or read only?"
     fi
     # A link is there with its text, or not at all. A file system without links gets a copy, which
     # with -C fails on a file that is there.
-    if ln "$share/lock.$run" "$share/lock" 2>/dev/null; then break; fi
-    if [ "$tries" -gt 3 ] && (set -C; cat "$share/lock.$run" >"$share/lock") 2>/dev/null; then break; fi
+    if ln "$share/.lock.upstreamer.$run" "$share/lock" 2>/dev/null; then break; fi
+    if [ "$tries" -gt 3 ] && (set -C; cat "$share/.lock.upstreamer.$run" >"$share/lock") 2>/dev/null; then break; fi
     if ! there "$share/lock"; then
       if [ "$tries" -lt 9 ]; then continue; fi
-      rm -f "$share/lock.$run"
+      rm -f "$share/.lock.upstreamer.$run"
       stop "could not make $share/lock." "is the file system full, or read only?"
     fi
     holder=$(cat "$share/lock" 2>/dev/null)
@@ -1821,18 +1946,20 @@ lock() {
     # shellcheck disable=SC2086 # its three words
     set -- $holder
     if [ "$tries" -gt 9 ] || { [ $# = 3 ] && [ "$(born "$2")" = "$3" ]; }; then
-      rm -f "$share/lock.$run"
+      rm -f "$share/.lock.upstreamer.$run"
       stop "the installer is already at work here, as process ${2:-unknown}." \
         "nothing was changed. run this again when that one is done."
     fi
     # Its run is gone. Whoever moves the file away has it, and gives back one that was not it.
-    if mv "$share/lock" "$share/lock.$run.gone" 2>/dev/null; then
-      if [ "$(cat "$share/lock.$run.gone")" != "$holder" ]; then ln "$share/lock.$run.gone" "$share/lock" 2>/dev/null; fi
-      rm -f "$share/lock.$run.gone"
+    if mv "$share/lock" "$share/.lock.upstreamer.$run.gone" 2>/dev/null; then
+      if [ "$(cat "$share/.lock.upstreamer.$run.gone")" != "$holder" ]; then
+        ln "$share/.lock.upstreamer.$run.gone" "$share/lock" 2>/dev/null
+      fi
+      rm -f "$share/.lock.upstreamer.$run.gone"
     fi
   done
   # and with them what runs that were cut off here left. one that is alive writes its own again
-  (set +f; rm -f "$share"/lock.*)
+  (set +f; rm -f "$share"/.lock.upstreamer.*)
 }
 
 locked() { [ "$(cat "$share/lock" 2>/dev/null | cut -d ' ' -f 1)" = "$run" ]; }
@@ -1841,12 +1968,26 @@ unlock() { if locked; then rm -f "$share/lock"; fi; }
 
 # --- putting files in place ------------------------------------------------------------------
 
+# service_on <file>: does the service's process run this very file?
+service_on() {
+  main=$(systemctl show -p MainPID upstreamer 2>/dev/null)
+  main=/proc/${main#MainPID=}/exe
+  [ -e "$main" ] && [ "$main" -ef "$1" ]
+}
+
+# May the service still run the program before this one? Not when it started since, or stands still.
+needs_old() {
+  main=$(systemctl show -p MainPID upstreamer 2>/dev/null) || return 0
+  if [ "$main" = MainPID=0 ] || service_on "$program"; then return 1; fi
+}
+
 # Settles what an interrupted run was doing. What it was making is ours if it got there whole.
 recover() {
   if [ -n "$staged" ]; then
     # its name was made up for that run, and was free
-    case ${staged##*/} in
-      .upstreamer.*) if [ -f "$staged" ] && [ ! -L "$staged" ] && [ "$dry" = no ]; then rm -f "$staged"; fi ;;
+    case ${staged%/*}:${staged##*/} in
+      "${place%/}":.upstreamer.* | "$ETC":.upstreamer.* | "${UNIT%/*}":.upstreamer.*)
+        if [ -f "$staged" ] && [ ! -L "$staged" ] && [ "$dry" = no ]; then rm -f "$staged"; fi ;;
     esac
     staged=
   fi
@@ -1900,6 +2041,7 @@ begin() {
   lock
   load
   recover
+  if [ -n "$old" ] && ! needs_old; then forget_old; fi
   dirs=$dirs$made
   save
   put_self
@@ -1973,7 +2115,7 @@ add() {
 # replace <program>: by the staged one, if it is still the one the installer looked at.
 replace() {
   if ! ours "$1" "$found_sum"; then
-    stop "$1 is a link, or it changed while this ran, so it was left as it is." "run this again to look anew."
+    stop "$1 changed while this ran, so it was left as it is." "run this again to look anew."
   fi
   foreign=yes was_sum='' was_version=''
   if [ "$program" = "$1" ] && [ "$sum" = "$found_sum" ]; then foreign='' was_sum=$sum was_version=$version; fi
@@ -1986,6 +2128,10 @@ replace() {
     ln "$1" "$old" 2>/dev/null || cp -p "$1" "$old"
     if ! ours "$old" "$old_sum"; then stop "could not keep a copy of $1. is the disk full?"; fi
   fi
+  # what setcap gave the old file, like the right to use port 80
+  rights=$(getcap "$1" 2>/dev/null)
+  rights=${rights#"$1"} rights=${rights# }
+  if [ -n "$rights" ]; then setcap "${rights#= }" "$staged" 2>/dev/null; fi
   program=$1 sum=$wanted real=$(physical "${1%/*}") version=$target_version making=program
   save
   mv -f "$staged" "$1" || stop "could not replace $1."
@@ -1994,10 +2140,9 @@ replace() {
 }
 
 # The service runs the new program, so the one before it can go.
-settle() {
+forget_old() {
   if [ -n "$old" ]; then drop "$old" "$old_sum"; fi
   old='' old_sum='' old_version='' old_foreign=''
-  save
 }
 
 # Back to the program that the service still runs.
@@ -2039,22 +2184,6 @@ quoted() {
 
 object() { objections="$objections$1$LF"; }
 
-# under <directory> <path>...: is one of the paths in it?
-# shellcheck disable=SC2329 # check_dir calls it
-under() {
-  directory=$1
-  shift
-  for inside in "$@"; do case $inside in "$directory"/*) return 0 ;; esac; done
-  return 1
-}
-
-# shellcheck disable=SC2329 # each_dir calls it
-check_dir() {
-  if [ -L "$1" ] || ! under "$1" "$share/" "${place%/}/" "$ETC/"; then
-    object "$1 is named as a directory the installer made, and it is not one"
-  fi
-}
-
 # Everything is looked at before anything goes: the parts need each other.
 check_all() {
   objections=
@@ -2074,7 +2203,6 @@ check_all() {
   if [ -n "$unit" ] && [ "$unit" != "$UNIT" ]; then object "$unit is no unit that the installer makes"
   elif [ -n "$unit" ] && there "$unit" && ! ours "$unit" "$unit_sum"; then object "$unit was changed or replaced"; fi
   if [ -n "$config" ] && [ "$config" != "$ETC/config.toml" ]; then object "$config is no config that the installer makes"; fi
-  each_dir check_dir
 
   runs='' from=''
   if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
@@ -2130,14 +2258,34 @@ remove() {
   recover
   check_all
 
-  had_service=
+  had=yes had_service=
+  if [ -z "$program$unit$config" ]; then had=no; fi
   if [ -n "$unit" ]; then
     had_service=yes
     if [ "$dry" = no ] && there "$unit"; then
       systemctl --quiet disable --now upstreamer || stop "systemd did not stop the service." "run this again to finish."
+    elif [ "$dry" = no ]; then
+      # Somebody deleted the unit, and what it started may run still. It is stopped before systemd
+      # reads its units again: version 255 can crash when one that runs is gone.
+      had_service=
+      case $from in '' | "$unit")
+        if systemctl is-active --quiet upstreamer; then
+          systemctl stop upstreamer || stop "systemd did not stop the service." "run this again to finish."
+          had_service=yes
+        fi ;;
+      esac
+      # systemctl disable knows nothing of a unit that is gone
+      link=${UNIT%/*}/multi-user.target.wants/${UNIT##*/}
+      case $(readlink "$link" 2>/dev/null) in
+        "$UNIT" | "../${UNIT##*/}") if [ ! -e "$link" ]; then rm -f "$link"; fi ;;
+      esac
     fi
     goes "$unit" "$unit_sum"
-    if [ "$dry" = no ]; then systemctl daemon-reload; say "stopped and removed the service."; fi
+    if [ "$dry" = no ]; then
+      systemctl daemon-reload
+      if [ -n "$had_service" ]; then say "stopped and removed the service."; fi
+      had_service=yes
+    fi
   fi
   goes "$program" "$sum"
   goes "$old" "$old_sum"
@@ -2158,6 +2306,7 @@ remove() {
 
   printf '\n'
   if [ "$dry" = yes ]; then say "that was a dry run: nothing was changed."
+  elif [ "$had" = no ]; then say "what an earlier run left behind is removed."
   else say "upstreamer is removed."; fi
   if [ -n "$left" ]; then
     if [ "$purge" = yes ]; then say "there is more than the installer and its service made in there. to delete it too:"
@@ -2177,7 +2326,7 @@ files() {
   strict='' keep='' serves='' look_at='' wanted='' found_sum='' found_version='' target_version=''
   verb=${1:-}
   case $verb in
-    begin | stage | add | replace | settle | restore | cancel | finish | remove)
+    begin | stage | add | replace | close | cancel | finish | remove)
       # what the installer wants, beside this file
       shift
       for key in share run pid target_version wanted found_sum found_version keep strict serves look_at sudo; do
@@ -2201,11 +2350,14 @@ files() {
     scope=system
   fi
   me=$(id -u)
-  if [ "$scope" = user ] && [ "$me" = 0 ] && [ -d "$share" ]; then
+  if [ "$me" = 0 ] && [ -d "$share" ]; then
     # shellcheck disable=SC2046 # the fields of a line
     set -- $(ls -ldn "$share/.") "$@"
-    if [ "$3" != 0 ]; then
+    if [ "$3" != 0 ] && [ "$scope" = user ]; then
       stop "the upstreamer that $share is about belongs to another user than root." "run this as that user, without sudo."
+    elif [ "$3" != 0 ]; then
+      stop "$share belongs to another user than root, who could swap what is in it." \
+        "nothing was changed. look at what is in it, then give it to root: chown -R 0 $(quoted "$share")"
     fi
   fi
 
@@ -2225,6 +2377,11 @@ files() {
         exec $root sh "$share/uninstall.sh" "$@" </dev/null
       fi
     fi
+    load
+    if [ -z "$program$unit$config$staged$old$making${dirs%"$LF"}" ]; then
+      stop "there is no receipt of the installer in $share, so nothing says what to remove." \
+        "nothing was removed. the uninstaller only works from where the installer put it."
+    fi
     printf '\n'
     remove
     exit 0
@@ -2240,10 +2397,9 @@ files() {
     stage) stage "$target" ;;
     add) add "$target" ;;
     replace) replace "$target" ;;
-    settle) settle ;;
-    restore) restore ;;
     cancel) trap unlock EXIT; recover; restore; end ;;
-    finish) trap unlock EXIT; settle; end ;;
+    close) trap unlock EXIT; recover; end ;;
+    finish) trap unlock EXIT; recover; forget_old; end ;;
   esac
   exit 0
 }
