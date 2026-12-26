@@ -1,0 +1,24 @@
+version = 1
+acme.stateDirectory = "/var/lib/upstreamer"
+
+[[sites]]
+name = "app"
+hosts = ["app.example.com"]
+tls.acme.email = "ops@example.com"
+
+# Open to everyone, as it comes before the check.
+[[sites.routes]]
+name = "health"
+when.path = "/healthz"
+proxy = "http://127.0.0.1:3000"
+
+# Press the auth server: it says no, sends to a login, or is down.
+[[sites.routes]]
+name = "login"
+[sites.routes.forwardAuth]
+to = "http://127.0.0.1:9091/api/authz/forward-auth"
+copyHeaders = ["Remote-User", "Remote-Groups"]
+
+[[sites.routes]]
+name = "app"
+proxy = "http://127.0.0.1:3000"
