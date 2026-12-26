@@ -435,16 +435,14 @@ export function between(from: Pose, to: Pose, way: number): Pose {
   const along = smooth((way - 0.12) / 0.76);
   const leaves = smooth((way - 0.5) / 0.32);
   const comes = smooth((way - 0.08) / 0.28);
-  // A shaft that is still dark would cut through what it passes, so it waits for an empty place.
-  const comesLate = smooth((way - 0.55) / 0.25);
+  // A dark shaft would cut through what it passes, so it leaves first and comes last.
+  const shaftLeaves = smooth((way - 0.12) / 0.25);
+  const shaftComes = smooth((way - 0.55) / 0.25);
   const now = { ...from };
   for (const name of NUMBERS) {
+    const [out, back] = name === "shaft" ? [shaftLeaves, shaftComes] : [leaves, comes];
     const isLight = LIGHTS.has(name) && from[name] !== to[name];
-    now[name] = mix(
-      from[name],
-      to[name],
-      isLight ? (to[name] < from[name] ? leaves : name === "shaft" ? comesLate : comes) : along,
-    );
+    now[name] = mix(from[name], to[name], isLight ? (to[name] < from[name] ? out : back) : along);
   }
   return now;
 }
