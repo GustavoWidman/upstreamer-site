@@ -18,6 +18,7 @@ import {
   press,
   seal,
   type Shape,
+  throat,
   turnedAway,
 } from "./solids";
 
@@ -79,6 +80,7 @@ const KINDS: Record<ActionKind, Kind> = {
       return { status: 429, bucket: { limit: written.id, key: did.key ?? "" } };
     },
   },
+  maxBody: { shape: throat, page: PAGES.body, name: "max body" },
   routes: { shape: frame, page: PAGES.routes },
   firstOf: {
     shape: frame,

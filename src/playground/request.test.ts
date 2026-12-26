@@ -88,6 +88,30 @@ routes = [
     for (const { text, request } of made) expect(parse(text)).toMatchObject(request);
   });
 
+  test("send one byte too many where a body has a limit", () => {
+    const { sites, map } = run(`version = 1
+limits.maxBody = "1KiB"
+[[sites]]
+name = "a"
+hosts = ["a.example"]
+routes = [
+  { when.path = "/upload/*", maxBody = "2KB" },
+  { when = { path = "/avatar", method = "PUT" }, maxBody = 0 },
+  { when.path = "/registry/*", maxBody = false },
+  { when.header.X-Big = "yes", maxBody = 10 },
+  { when.path = "/api/*", proxy = "http://10.0.0.1:1" },
+]`);
+    const large = candidates(sites[0]!, map).filter((one) => one.gets === 413);
+    expect(large.map((one) => one.text)).toEqual([
+      "POST http://a.example/api/1\nContent-Length: 1025",
+      "POST http://a.example/upload/1\nContent-Length: 2001",
+      "PUT http://a.example/avatar\nContent-Length: 1",
+      "POST http://a.example/api/1\nX-Big: yes\nContent-Length: 11",
+    ]);
+    expect(large[1]!.label).toBe("POST /upload/1, too large");
+    for (const { text, request } of large) expect(parse(text)).toMatchObject(request);
+  });
+
   test("each visitor has an address and a cookie of their own", () => {
     const { sites, map } = run(TEXT);
     const one = candidates(sites[0]!, map)[3]!;

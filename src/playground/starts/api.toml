@@ -16,6 +16,7 @@ name = "v1"
 when.path = "/v1/*"
 routes = [
   { limit = { rate = "20/s", burst = 40, key = "{header.X-Api-Key}" } },
+  { maxBody = "1MiB" },
   { stripPrefix = "/v1" },
   { requestHeaders.X-Edge = "upstreamer" },
   { proxy.to = ["http://10.0.2.1:9000", "http://10.0.2.2:9000"] },

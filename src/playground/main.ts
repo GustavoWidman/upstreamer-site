@@ -54,6 +54,8 @@ let mode: Mode = "traffic";
 
 let suggestions: Suggestion[] = [];
 const silent = new Set<string>();
+/** The suggestions that were left out of the traffic when they first came up. */
+const quieted = new Set<string>();
 const CROWDS = [1, 3, 12];
 let crowd = CROWDS[0]!;
 /** By suggestion, then by visitor. */
@@ -394,6 +396,7 @@ function replace(text: string): void {
   site = 0;
   traffic.clear();
   silent.clear();
+  quieted.clear();
   suggestions = [];
   editor.replace(text);
   menu();
@@ -507,14 +510,19 @@ async function suggest(): Promise<void> {
       const kept = tried.filter((one, n) => {
         const way = ways[n];
         const same = JSON.stringify(way && [way.site, way.passes.map((p) => p.step), way.end]);
+        const status = way?.end.kind === "answer" ? way.end.answer.status : undefined;
+        if (one.gets !== undefined && one.gets !== status) return false;
         if (!way || seen.has(same) || tried.slice(0, n).some((other) => other.text === one.text)) {
           return false;
         }
         seen.add(same);
         return true;
       });
-      // A redirect to https is worth one request, and no traffic.
-      if (suggestions.length === 0) silent.add("http://");
+      for (const { quiet, label } of kept) {
+        if (!quiet || quieted.has(label)) continue;
+        quieted.add(label);
+        silent.add(label);
+      }
       const people = Array.from({ length: crowd }, (_, n) => n);
       const loud = kept.filter((one) => !silent.has(one.label));
       const requests = loud.flatMap((one) =>

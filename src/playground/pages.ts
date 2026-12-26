@@ -13,6 +13,7 @@ export const PAGES = {
   files: page("static files", "static-files"),
   balance: page("load balancing", "load-balancing"),
   limits: page("rate limits", "rate-limits"),
+  body: page("body limits", "body-limits"),
   errors: page("errors", "errors"),
   cdn: page("behind a cdn", "behind-a-cdn"),
   kubernetes: page("kubernetes", "kubernetes"),

@@ -46,6 +46,10 @@ export interface Suggestion {
   label: string;
   text: string;
   request: TraceRequest;
+  /** The status it is made to get. With another one, it is not worth suggesting. */
+  gets?: number;
+  /** Worth one request, and no traffic unless the visitor asks for it. */
+  quiet?: boolean;
 }
 
 /** A text that a glob matches: something readable for each star. */
@@ -151,6 +155,13 @@ function want(matcher: Matcher, wanted: Wanted): void {
   }
 }
 
+const both = (one: Wanted, other: Wanted = { query: [], headers: [] }): Wanted => ({
+  method: other.method ?? one.method,
+  path: other.path ?? one.path,
+  query: [...one.query, ...other.query],
+  headers: [...one.headers, ...other.headers],
+});
+
 /** The address of a site, up to the path. */
 export function baseOf(site: Site, map: ConfigMap): string {
   const [first = "example.com"] = site.hosts;
@@ -188,6 +199,19 @@ function suggestion(base: string, wanted: Wanted, client: string): Suggestion {
   };
 }
 
+/** A request with a body one byte over the limit. */
+function over(bytes: number, base: string, wanted: Wanted): Suggestion {
+  const one = suggestion(base, { ...wanted, method: wanted.method ?? "POST" }, visitorAddress(0));
+  const length: [string, string] = ["Content-Length", String(bytes + 1)];
+  return {
+    label: `${one.label}, too large`,
+    text: `${one.text}\n${length.join(": ")}`,
+    request: { ...one.request, headers: [...(one.request.headers ?? []), length] },
+    gets: 413,
+    quiet: true,
+  };
+}
+
 /**
  * Requests that are likely to take different ways through a site, one for what each step looks
  * for. The engine then says which of them really do.
@@ -197,8 +221,9 @@ export function candidates({ site, rows }: SiteView, map: ConfigMap): Suggestion
   const keyOf = ({ step }: Row): string | null | undefined =>
     map.limits.find((limit) => limit.id === step.action.limit)?.key ??
     map.pools.find((pool) => pool.id === step.action.pool)?.key;
-  const made = [];
+  const made: Suggestion[] = [];
   const around: Matcher[] = [];
+  const steps: { row: Row; wanted: Wanted }[] = [];
   for (const row of rows) {
     if (row.error) continue;
     around.length = row.depth;
@@ -210,13 +235,24 @@ export function candidates({ site, rows }: SiteView, map: ConfigMap): Suggestion
     wanted.headers.push(...keys.headers);
     wanted.query.push(...keys.query);
     if (when) around[row.depth] = when;
+    steps.push({ row, wanted });
     made.push(suggestion(base, wanted, visitorAddress(0)));
   }
   made.push(suggestion(base, { path: "/", query: [], headers: [] }, visitorAddress(0)));
+  const proxied = steps.findLast(({ row }) => row.step.action.kind === "proxy")?.wanted;
+  for (const { bytes, wanted } of [
+    { bytes: map.server.maxBody, wanted: undefined },
+    ...steps.map(({ row, wanted }) => ({ bytes: row.step.action.bytes, wanted })),
+  ]) {
+    if (typeof bytes !== "number" || !proxied) continue;
+    // Where the limit is for every path, the request goes to a step that reads its body.
+    const to = wanted?.path === undefined ? both(proxied, wanted) : wanted;
+    made.push(over(bytes, base, to));
+  }
   if (site.tls.kind !== "none" && site.tls.redirectHttp) {
     const plain = base.replace("https:", "http:");
     const one = suggestion(plain, { path: "/", query: [], headers: [] }, visitorAddress(0));
-    made.push({ ...one, label: "http://" });
+    made.push({ ...one, label: "http://", quiet: true });
   }
   return made;
 }

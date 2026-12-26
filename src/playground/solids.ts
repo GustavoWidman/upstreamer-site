@@ -129,6 +129,7 @@ export const collar = shape(collarSolid);
 export const gear = shape(gearSolid);
 export const press = shape(pressSolid);
 export const limit = shape(machine.limit);
+export const throat = shape(() => machine.throat(0.27), true, 0.92);
 export const frame = shape(frameSolid);
 export const outlet = shape(outletSolid, false);
 export const files = shape(machine.files);
