@@ -108,6 +108,8 @@ let
           cores = 6;
           memorySize = 6144;
           diskSize = 16384;
+          # the machine ends without a word when it resets, so qemu says who asked for it
+          qemu.options = [ "-trace enable=qemu_system_shutdown_request" ];
         };
         networking.firewall.enable = false;
         documentation.enable = false;
@@ -119,7 +121,7 @@ let
         status, _ = machine.execute(
             "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && set -o pipefail && "
             "SCREENS=/tmp/screens JOBS=5 ${scenarios pkgs} "
-            "--containers podman ${tools} ${only} 2>&1 | tee /tmp/log >/dev/console",
+            "--containers podman ${tools} ${only} 2>&1 | tee /tmp/log >/dev/ttyS0",
             timeout=5400,
         )
         # a failure is in the result too, with its log, so it can be read there
