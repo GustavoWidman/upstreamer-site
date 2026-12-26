@@ -98,7 +98,7 @@ function answer(config: string, fitted: Step[], ask: Ask): Answer {
     if (step === "limit" && burst !== undefined && event.matched) {
       steps.push({
         step,
-        says: `${burst} pass, the ${FLOOD}st gets 429 with retry-after`,
+        says: `${burst} pass, the ${FLOOD}st gets 429`,
         answers: true,
       });
       break;
@@ -126,7 +126,7 @@ function told(
     const hosts = outcome.candidates?.map(({ url }) => new URL(url).host) ?? [];
     const says = all
       ? `${hosts.join(" and ")} answer all ${all}`
-      : `${hosts.join(" or ")} answers, whichever is less busy`;
+      : `goes to ${hosts.join(" or ")}, the less busy`;
     return { says, answers: true };
   }
   if (outcome.kind === "files" && outcome.failed === null) {

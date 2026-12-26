@@ -17,7 +17,7 @@ export const FEATURES: Feature[] = [
     says: "websockets, streamed bodies, retries, health checks",
     href: "/docs/proxy",
   },
-  { part: "housing", says: "certificates issued and renewed by itself", href: "/docs/https" },
+  { part: "housing", says: "certificates it gets and renews itself", href: "/docs/https" },
   {
     part: "stator",
     says: "balancing by round robin, least requests, two choices or hash",

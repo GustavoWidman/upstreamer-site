@@ -92,6 +92,9 @@ body:has(.machine[data-machine="on"]) .still {
   position: relative;
   z-index: 1;
 }
+.landing [hidden] {
+  display: none;
+}
 .landing h1,
 .landing h2 {
   line-height: 0.98;
@@ -950,6 +953,12 @@ body:has(.machine[data-machine="on"]) .still {
   .ranks {
     min-height: 420px;
   }
+  .landing .command code {
+    font-size: 14px;
+  }
+  .landing .memory .text {
+    padding-right: 24%;
+  }
   :is(.hero, .threads, .upgrade, .here, .end) .pin {
     grid-template: minmax(330px, auto) / 1fr 1fr;
     gap: 28px;
@@ -965,14 +974,17 @@ body:has(.machine[data-machine="on"]) .still {
 }
 
 /* Without the machine the text stands closer, and what only moves the machine is gone. */
-body:has(.machine[data-machine="off"]) .stage:not(.hero) .view {
+body:has(.machine[data-machine="off"]) :is(.stage:not(.hero) .view, .pictured) {
   display: none;
 }
 body:has(.machine[data-machine="off"]) .stage:not(.hero) .pin {
   min-height: 0;
 }
+body:has(.machine[data-machine="off"]) :is(.ranks, .apart) ol {
+  padding-left: 0;
+}
 @media (scripting: none) {
-  .landing :is(.view:not(:has(.still)), .switch, .race, .reload, .hello, .bench, .note),
+  .landing :is(.view:not(:has(.still)), .switch, .race, .reload, .hello, .bench, .note, .pictured),
   .landing .step button,
   .landing .check [data-misspell],
   .footer .stop {
@@ -994,7 +1006,11 @@ body:has(.machine[data-machine="off"]) .stage:not(.hero) .pin {
     min-height: 0;
   }
   .landing :is(.ranks, .apart) ol {
+    gap: 12px;
     padding-left: 0;
+  }
+  .landing .ranks {
+    margin-top: 28px;
   }
   .landing .memory .text {
     padding-right: 0;

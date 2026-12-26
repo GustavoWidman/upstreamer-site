@@ -108,7 +108,7 @@ function moment(seconds: number): { now: Moment; moves: boolean } {
       const y0 = y + down;
       if (y0 > layout.height || y0 + height < 0) continue;
       const box: Words["box"] = [x - 6, y0 - 2, x + width + 6, y0 + height + 2];
-      words.push({ box, strength: 0.95, edge: isLabel ? 9 : layout.wide ? 46 : 30 });
+      words.push({ box, strength: 0.95, edge: isLabel ? 16 : layout.wide ? 46 : 30 });
     }
   }
   const stacksTop = fallen ? seen("memory") : undefined;
@@ -126,12 +126,13 @@ function moment(seconds: number): { now: Moment; moves: boolean } {
 }
 
 // Where nothing is drawn, the race and the requests still take their time.
+const drawn = (): boolean => drawing !== undefined && box.dataset.machine !== "off";
 const clock = createClock((seconds) => {
-  if (drawing) return false;
+  if (drawn()) return false;
   moment(seconds);
   return racing() || advancePulse(0);
 });
-const wake = (): void => (drawing ? drawing.wake() : clock.wake());
+const wake = (): void => (drawn() ? drawing?.wake() : clock.wake());
 /** After a change to the words or the window. */
 function relay(): void {
   lay();

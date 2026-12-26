@@ -83,7 +83,7 @@ const NUMBERS = [
           <h2 data-words>
             <b data-first>{count(first.rate)}</b> requests a second.
           </h2>
-          <p class="lead" data-words>
+          <p class="lead pictured" data-words>
             one turn is <span data-first>{count(first.rate)}</span> requests. the lit rim is how far
             each server gets in one second.
           </p>
@@ -160,8 +160,8 @@ const NUMBERS = [
         <div class="text">
           <h2 data-words>ten thousand connections in {weights[0].mib} mib.</h2>
           <p data-words>
-            that is one washer: every idle tls connection held in {perConnection()}. the other
-            stacks are what the same connections cost elsewhere.
+            <span class="pictured">that is one washer:</span> every idle tls connection held in{" "}
+            {perConnection()}. the others are what the same connections cost elsewhere.
           </p>
           <p class="links" data-words>
             <a href="/docs/benchmarks">how it was measured</a>

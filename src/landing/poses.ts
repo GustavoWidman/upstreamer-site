@@ -133,7 +133,7 @@ function lineUp({ wide, width, stage }: Layout): Line {
   }
   const row = list.height / count;
   const small = width < 380;
-  const scale = width * (small ? 0.212 : 0.235);
+  const scale = Math.min(width * (small ? 0.212 : 0.235), row * 1.55);
   // Seen flatter where the rows are low, so that no rotor covers the rim of the one behind it.
   const pitch = -Math.acos(clamp((row / scale) * 0.575 - 0.135, 0.24, 0.46));
   return {

@@ -265,10 +265,10 @@ export const axle = (): Solid =>
 /** The long shaft that is changed while the machine turns. */
 export const spindle = (): Solid =>
   join(
-    rod(0.23, 5.42, -5.42, 0.06),
-    ...[4.85, -4.85].map((z) => rod(0.31, z + 0.25, z - 0.25, 0.04)),
+    rod(0.23, 7.42, -7.42, 0.06),
+    ...[6.85, -6.85].map((z) => rod(0.31, z + 0.25, z - 0.25, 0.04)),
     ...[1.95, -1.95].map((z) => rod(0.28, z + 0.15, z - 0.15, 0.03)),
-    ...[3.4, -3.4].map((z) => shift(around(block(0.06, 0.044, 1.6), 12, 0.235), 0, 0, z)),
+    ...[4.4, -4.4].map((z) => shift(around(block(0.06, 0.044, 3.2), 12, 0.235), 0, 0, z)),
   );
 
 /** A short piece of shaft with a spline at each end. */

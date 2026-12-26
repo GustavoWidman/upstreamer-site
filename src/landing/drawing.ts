@@ -29,7 +29,7 @@ const MADE: Record<CasingName, () => Solid> = parts;
 
 const SEEN = 0.02;
 /** From one shaft to the one that follows it in. */
-const SHAFT_LENGTH = 11;
+const SHAFT_LENGTH = 15;
 /** The blades of the rotors in the ranking, whatever this computer has. */
 const SEVEN = 7;
 
@@ -95,8 +95,9 @@ export function startDrawing(
     if (pose.spindle > SEEN) {
       const first = Math.floor(change.at);
       for (const k of [first, first + 1]) {
-        // The new shaft is coral until it is the one that runs.
-        const accent = k > 0 ? clamp(1 - (change.to - k)) : 0;
+        // The newest shaft is coral, and loses it to the one that pushes it out.
+        const left = k === change.to ? 0 : change.at - k;
+        const accent = k > 0 ? clamp(1 - left * 5) : 0;
         const z = pose.spindleZ + (change.at - k) * SHAFT_LENGTH;
         one.spindle.add({ angle, z, accent, light: pose.spindle });
       }
