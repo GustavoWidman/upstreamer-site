@@ -115,10 +115,7 @@ export class Shaft {
   private make(row: Row): Shown {
     const part = element("span", "part");
     const why = element("span", "why");
-    const kept = element("span", "live");
-    // Under the words of the step, where the others have their numbers at the end of the row.
-    kept.style.cssText =
-      "column-gap: 1ch; min-height: 1.4em; text-align: left; white-space: normal";
+    const kept = element("span", "kept");
     const main = element("button", "main", element("span", "name"), why, kept);
     main.type = "button";
     const live = element("span", "live");
@@ -134,7 +131,6 @@ export class Shaft {
     shown.row = row;
     const { item, main, why, kept } = shown;
     kept.hidden = !cacheOf(row.step.action);
-    kept.style.display = kept.hidden ? "none" : "flex";
     const { name: called, label } = rowText(row);
     const codes = row.error?.statuses.join(", ") || "any error";
     item.style.setProperty("--depth", String(row.depth));

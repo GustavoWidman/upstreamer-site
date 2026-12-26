@@ -48,10 +48,10 @@ describe("a proxy with a cache", () => {
 
   test("says who decides how long an answer is kept", () => {
     expect(rowText(row({ 200: 300, 301: 300 }))).toEqual({
-      name: "cached proxy",
-      label: "kept 5m",
+      name: "cached",
+      label: "for 5m",
     });
-    expect(rowText(row({ 404: 90 })).label).toBe("404 kept 90s");
+    expect(rowText(row({ 404: 90 })).label).toBe("404 for 90s");
     expect(rowText(row({})).label).toBe("by Cache-Control");
   });
 });

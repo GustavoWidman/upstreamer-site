@@ -308,6 +308,20 @@
   color: var(--hot);
   font-style: normal;
 }
+/* What a cache answers, under the words of its step. */
+.row .kept {
+  display: flex;
+  column-gap: 1ch;
+  min-height: 1.4em;
+  font-variant-numeric: tabular-nums;
+}
+.row .kept[hidden] {
+  display: none;
+}
+.row .kept em {
+  color: var(--hot);
+  font-style: normal;
+}
 /* The step the caret is in. */
 .row .name b {
   background: linear-gradient(var(--hot), var(--hot)) 0 100% / 0 2px no-repeat;
@@ -872,7 +886,8 @@
   .row .name {
     font-size: 21px;
   }
-  .row .live {
+  .row .live,
+  .row .kept {
     font-size: 19px;
   }
   /* The axle runs beside the part, so the words of the step stand above it. */

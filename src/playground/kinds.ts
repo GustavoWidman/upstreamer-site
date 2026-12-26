@@ -67,12 +67,12 @@ export function cacheOf({ kind, config }: StepAction): StepCache | undefined {
   return (config.cache as StepCache | null) ?? undefined;
 }
 
-/** Who says how long a cached step keeps an answer. */
+/** How long a cached step keeps an answer, or who says so. It goes on from the name "cached". */
 function kept(action: StepAction): string {
   const [first] = Object.entries(cacheOf(action)?.ttl ?? {});
   if (!first) return "by Cache-Control";
   const [status, seconds] = first;
-  return `${status === "200" ? "" : `${status} `}kept ${time(seconds)}`;
+  return `${status === "200" ? "" : `${status} `}for ${time(seconds)}`;
 }
 
 const KINDS: Record<ActionKind | "cachedProxy", Kind> = {
@@ -120,7 +120,7 @@ const KINDS: Record<ActionKind | "cachedProxy", Kind> = {
   cachedProxy: {
     shape: vessel,
     page: PAGES.cache,
-    name: "cached proxy",
+    name: "cached",
     // The wheels name its origins, and pods have no names there.
     label: (label, action) => kept(action) + (label.startsWith("kubernetes ") ? `, ${label}` : ""),
   },
