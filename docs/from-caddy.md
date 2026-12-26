@@ -53,6 +53,7 @@ routes = [
 | `health_uri /healthz` | `proxy.health.active = { path = "/healthz" }` |
 | `fail_duration`, `max_fails` | `proxy.health.passive = { cooldown, maxFails }` |
 | `cache`, from the cache-handler plugin | [`proxy.cache = true`](/docs/caching) |
+| `forward_auth` | [`forwardAuth`](/docs/forward-auth) |
 | `header Name value` | `headers.Name = "value"` |
 | `header -Server` | `headers.Server = false` |
 | `header_up Host …` | `proxy.headers.Host = "…"` |
@@ -68,4 +69,4 @@ routes = [
 
 ## What has no counterpart
 
-There are no plugins, no admin API, no on-demand TLS, no internal certificate authority, no DNS-01 challenge, no `php_fastcgi`, no `basic_auth`, and no `forward_auth`. Rate limits and a response cache are built in.
+There are no plugins, no admin API, no on-demand TLS, no internal certificate authority, no DNS-01 challenge, no `php_fastcgi`, and no `basic_auth`. Rate limits and a response cache are built in.
