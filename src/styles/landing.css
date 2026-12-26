@@ -78,7 +78,12 @@ body:has(.machine[data-machine="on"]) .still {
   background: var(--hot);
   clip-path: inset(0 100% 0 0);
 }
-.get.copied button span + span {
+.get button .refused {
+  background: var(--well);
+  color: var(--ink);
+}
+.get.copied .done,
+.get.failed .refused {
   clip-path: inset(0);
 }
 .get button:active span {
@@ -144,6 +149,9 @@ body:has(.machine[data-machine="on"]) .still {
 }
 .landing .fine {
   font-size: 15px;
+}
+.landing .fine a {
+  white-space: nowrap;
 }
 
 .stage::after {

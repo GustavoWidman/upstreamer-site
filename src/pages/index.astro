@@ -47,7 +47,12 @@ const NUMBERS = [
     <span class="get" data-get>
       <button type="button" data-copy={INSTALL_COMMAND} aria-label="copy the install command">
         <span>copy install</span>
-        <span aria-hidden="true">copied</span>
+        <span class="done" aria-hidden="true">
+          copied
+        </span>
+        <span class="refused" aria-hidden="true">
+          not copied
+        </span>
       </button>
     </span>
   </Header>
