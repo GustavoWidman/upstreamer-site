@@ -23,7 +23,7 @@ It downloads the program from [the releases on GitHub](https://github.com/Gustav
 
 ## Without questions
 
-Options go after `sh -s --`. With `--yes` it asks nothing, in a terminal too:
+Options go after `sh -s --`. With `--yes` it asks nothing in a terminal either. Only `sudo` may still ask for your password:
 
 ```sh
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.15.0 --yes
@@ -38,7 +38,7 @@ curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --help
 file=upstreamer-$(uname -m)-linux
 curl -fL --remote-name-all "https://github.com/GustavoWidman/upstreamer/releases/latest/download/{$file,SHA256SUMS}"
 
-# on a Mac: shasum -a 256 -c
+# on a Mac: shasum -a 256 -c, and sudo mkdir -p /usr/local/bin before it
 grep "$file" SHA256SUMS | sha256sum -c && sudo install -m 755 "$file" /usr/local/bin/upstreamer
 ```
 

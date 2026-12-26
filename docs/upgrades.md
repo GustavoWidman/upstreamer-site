@@ -20,6 +20,8 @@ The running process sees that its program file has changed. It starts the new pr
 - WebSockets to an `http://` origin move to the new process and stay open. Those to an `https://` origin are closed after the shutdown timeout, 10 seconds by default.
 - If the new program does not start or rejects the config, it is stopped before it has taken any connection. The reload fails, and the old process serves on.
 
+If you wrote the systemd unit yourself, it must say `Type=notify-reload` or `Type=notify`, as [the one in this guide](/docs/service) does. With `Type=simple`, which is also what a unit without a `Type` gets, systemd is not told about the new process, so it stops the service when the old one exits. Restart such a service instead.
+
 ## What starts fresh
 
 Rate limits start with a full allowance, origins start healthy, and metric counters start at zero. A plain config reload keeps all of these.
