@@ -19,13 +19,16 @@
 }
 
 /* Until the machine runs, and where it cannot, the opening shows it as text. */
+.hero .view {
+  container-type: size;
+}
 .landing .still {
   height: 100%;
   overflow: hidden;
   display: grid;
   place-content: center;
   color: #8fa79a;
-  font-size: min(2.45vw, 1.42svh);
+  font-size: min(2.45cqw, 2.5cqh);
   line-height: 1;
   letter-spacing: 0;
   transition: opacity 0.5s;
