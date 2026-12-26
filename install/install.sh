@@ -585,7 +585,9 @@ list_releases() {
 megabytes() { printf '%d.%d' $(($1 / 1048576)) $(($1 % 1048576 * 10 / 1048576)); }
 
 draw_progress() {
-  got=$(($(wc -c <"$1" 2>/dev/null || echo 0)))
+  # empty when ctrl-c ended wc, and dash gives up on a calculation with nothing in it
+  got=$(wc -c <"$1" 2>/dev/null)
+  got=$((${got:-0}))
   total=$(sed -n 's/^ *[Cc]ontent-[Ll]ength: *\([0-9]*\).*/\1/p' "$TMP/headers" | tail -n 1)
   if [ "${total:-0}" -lt 1 ] || [ "$got" -gt "$total" ]; then return; fi
   cells=$((got * 24 / total)) cell=0 full='' empty=''

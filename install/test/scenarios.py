@@ -1482,4 +1482,6 @@ def main():
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # a shell has its background jobs ignore ctrl-c, and what they start could not trap it either
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     main()
