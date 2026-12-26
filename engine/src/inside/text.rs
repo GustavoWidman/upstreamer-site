@@ -4,7 +4,7 @@
 use super::*;
 use crate::plan::compile::Sources;
 
-pub(crate) struct Checked {
+pub(crate) struct Compiled {
     pub plan: Plan,
     pub config: config::Config,
     pub doc: Document,
@@ -16,7 +16,7 @@ pub(crate) fn check_text(
     format: Format,
     bytes: &[u8],
     sources: &dyn Sources,
-) -> Result<Checked, Vec<Diagnostic>> {
+) -> Result<Compiled, Vec<Diagnostic>> {
     let Parsed { value: config, doc } = config::parse_config(format, bytes).map_err(|e| {
         let d = schema_diagnostic(path, e);
         vec![match config::document(format, bytes) {
@@ -91,7 +91,7 @@ pub(crate) fn check_text(
         warnings,
         costs,
     };
-    Ok(Checked {
+    Ok(Compiled {
         plan,
         config,
         doc,

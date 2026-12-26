@@ -77,6 +77,7 @@ const MODULES: &[Module] = &[
     whole("plan/compile.rs"),
     whole("plan/compile/acme.rs"),
     whole("plan/compile/auth.rs"),
+    whole("plan/compile/auth/basic.rs"),
     items(
         "plan/compile/cache.rs",
         "use super::{Compiler, Ctx, Where, fmt_duration};
@@ -145,21 +146,18 @@ const MODULES: &[Module] = &[
     },
     items(
         "auth.rs",
-        "use crate::body::{Body, RequestBody};
-         use crate::exchange::{ASpan, Auth, AuthResult, Exchange};
-         use crate::interim::Interim;
-         use crate::log::debug;
+        "mod basic;
+         mod forward;
+         pub(crate) mod password;
+         pub(crate) use crate::stand::logins;
+         use crate::body::RequestBody;
+         use crate::exchange::{Auth, AuthResult, Exchange};
          use crate::msg::{BadPath, Fields, Known, ResponseHead, Status};
          use crate::pipeline::{self, Response};
-         use crate::plan::{AuthPlan, CLIENT_FIELDS, SitePlan};
-         use crate::proxy::ProxyError;
+         use crate::plan::{AuthPlan, Check, SitePlan};
          use crate::route::{self, Effects, Outcome};
-         use crate::runtime::{Core, CoreSnapshot};
-         use crate::stand::tokio;
-         use smallvec::SmallVec;
-         use std::time::Duration;",
+         use crate::runtime::{Core, CoreSnapshot};",
         &[
-            "const MAX_DRAIN",
             "struct Identity",
             "fn folded",
             "fn fold",
@@ -169,15 +167,80 @@ const MODULES: &[Module] = &[
             "fn prepare",
             "fn run",
             "enum Refusal",
+            "fn finish",
+        ],
+        &[],
+    ),
+    items(
+        "auth/forward.rs",
+        "use super::{Refusal, remove, spells};
+         use crate::body::{Body, RequestBody};
+         use crate::exchange::{ASpan, Auth, Exchange};
+         use crate::interim::Interim;
+         use crate::log::debug;
+         use crate::msg::{Fields, Known, ResponseHead};
+         use crate::pipeline::Response;
+         use crate::plan::{CLIENT_FIELDS, ForwardPlan};
+         use crate::proxy::ProxyError;
+         use crate::runtime::{Core, CoreSnapshot};
+         use crate::stand::tokio;
+         use smallvec::SmallVec;
+         use std::time::Duration;",
+        &[
+            "const MAX_DRAIN",
             "fn check",
+            "fn unanswered",
             "fn goes",
             "fn request",
             "fn drain",
             "fn note_user",
             "fn note_all",
-            "fn finish",
         ],
         &["ask"],
+    ),
+    items(
+        "auth/basic.rs",
+        "use super::logins::{Asked, Login, logins};
+         use super::{Refusal, remove};
+         use crate::body::RequestBody;
+         use crate::exchange::{Exchange, Refused, RefusedBy};
+         use crate::msg::{Fields, Known, Status};
+         use crate::plan::BasicPlan;
+         use crate::plan::template::net;
+         use crate::runtime::Core;
+         use crate::stand::tokio;
+         use base64ct::{Base64, Encoding};
+         use zeroize::Zeroizing;",
+        &[
+            "fn check",
+            "fn refuse",
+            "struct Credentials",
+            "impl Credentials",
+        ],
+        &[],
+    ),
+    items(
+        "auth/password.rs",
+        "use argon2::Params;
+         use base64ct::{Base64Bcrypt, Base64Unpadded, Encoding};
+         use std::fmt;",
+        &[
+            "const MAX_BCRYPT_COST",
+            "const MAX_ARGON2_MEMORY",
+            "const MAX_ARGON2_PASSES",
+            "const NOT_A_HASH",
+            "const BROKEN_BCRYPT",
+            "const BROKEN_ARGON2",
+            "fn holds_hash",
+            "fn user",
+            "struct Hash",
+            "enum Parts",
+            "impl fmt::Debug for Hash",
+            "fn bcrypt",
+            "fn argon2id",
+            "fn number",
+        ],
+        &["hash"],
     ),
     whole("cache/policy.rs"),
     whole("cache/record.rs"),
@@ -856,6 +919,8 @@ fn version(source: &Path) -> String {
 /// The crates whose behaviour shows in a diagnostic or a match, which must be the versions
 /// upstreamer is built with.
 const SHARED: &[&str] = &[
+    "argon2",
+    "base64ct",
     "httparse",
     "regex-automata",
     "regex-syntax",

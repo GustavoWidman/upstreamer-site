@@ -181,6 +181,7 @@ export type ActionKind =
   | "limit"
   | "maxBody"
   | "forwardAuth"
+  | "basicAuth"
   | "routes"
   | "firstOf"
   | "include"
@@ -223,6 +224,19 @@ export interface StepAuth {
   denied: "pass" | "errors";
   /** Edits of the request to the auth server. */
   headers: HeaderEdit[];
+}
+
+/** What `config` of a `basicAuth` step is. No hash is in it. */
+export interface StepLogins {
+  /** The names of the users. Null when they are in a file the page was not given. */
+  users: string[] | null;
+  usersFile: string | null;
+  /** The `WWW-Authenticate` field of a refusal. */
+  challenge: string;
+  /** The field that tells the origin the name. */
+  userHeader: string | null;
+  /** Whether the origin gets the login too. */
+  forwardAuthorization: boolean;
 }
 
 /** What `config.cache` of a `proxy` step is, when it has one. Times are in seconds. */
@@ -333,6 +347,14 @@ export interface TraceRequest {
    * made-up value for each field the step copies: the request may go on.
    */
   auth?: Record<string, number>;
+  /**
+   * The login the client sends once a `basicAuth` step asks for one, as a browser does: from the
+   * start, and in an `Authorization` field, unless the request has its own. `right` when absent.
+   * Nothing is hashed: this also says whether the password of a request's own login is right.
+   */
+  login?: "right" | "wrong" | "none";
+  /** Whose login it is. The first user of the step when absent, and `ada` of a file not given. */
+  user?: string;
 }
 
 export type Trace = Failure | RequestTrace;
@@ -416,6 +438,18 @@ export interface Check {
   copies: HeaderEdit[];
 }
 
+/** What a `basicAuth` step made of the login in a request. */
+export interface Login {
+  kind: "basicAuth";
+  /** The name in it. */
+  user: string | null;
+  /** `unknown`: of nobody the step knows. `none`: there is none, or none that can be read. */
+  login: "right" | "wrong" | "unknown" | "none";
+  result: "passed" | "denied";
+  /** The fields the request goes on with. A null is a field that is taken out. */
+  copies: HeaderEdit[];
+}
+
 /** `refused` is the status a step ends the request with, when it does. */
 export type Did = { refused?: number } & (
   | { kind: "enter"; block: "routes" | "firstOf" }
@@ -426,6 +460,7 @@ export type Did = { refused?: number } & (
   | { kind: "encode"; encodings: string[] }
   | { kind: "limit"; shared: boolean; key: string | null }
   | Check
+  | Login
   /** Origins read the path in several ways, and only some of them match the step. */
   | { kind: "ambiguous" }
   /** Null when the step lifts the limit. */

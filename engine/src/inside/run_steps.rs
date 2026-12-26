@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::exchange::PendingOp;
-use crate::plan::KeyPlan;
+use crate::plan::{Check, KeyPlan};
 use crate::plan::template::{Part, Placeholder, Template};
 use crate::play::json;
 use crate::play::tape::{self, lossy};
@@ -232,8 +232,11 @@ impl Before {
                 json!({ "kind": "limit", "shared": key.is_none(), "key": key })
             }
             Action::MaxBody(max) => json!({ "kind": "maxBody", "bytes": max }),
-            // What came of asking is written down when the server is asked.
-            Action::Auth(_) => json!({ "kind": "forwardAuth" }),
+            // What came of the check is written down when it is made.
+            Action::Auth(auth) => match &auth.check {
+                Check::Forward(_) => json!({ "kind": "forwardAuth" }),
+                Check::Basic(plan) => tape::asks_for_login(plan),
+            },
             Action::Answer(..) => match flow {
                 Flow::Answer(outcome) => answered(outcome, ex),
                 Flow::Next => Value::Null,

@@ -7,10 +7,11 @@ use super::sources::Includes;
 use crate::config::{self, Action, BalanceSpec, Format, Matcher, Member, Members, OneOrMany};
 use crate::config::{PortRef, ProxySpec, auth, cache::CacheSpec};
 use crate::msg::Status;
-use crate::plan::load::Checked;
+use crate::plan::load::Compiled;
 use crate::plan::{self, BalancePlan, KubePort, KubeSelect, ListenerKind, MembersPlan, Plan};
 use crate::plan::{SourceSpec, Target, Terminal};
 use crate::play::json;
+use crate::play::tape::lossy;
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -59,9 +60,16 @@ struct Mapper<'a> {
     hash_keys: BTreeMap<u16, String>,
 }
 
+fn check_of(compiled: Option<&plan::Step>) -> Option<&plan::Check> {
+    match compiled.map(|step| &step.action) {
+        Some(plan::Action::Auth(auth)) => Some(&auth.check),
+        _ => None,
+    }
+}
+
 /// The map of a config that compiles; `plan` is its named plan.
 pub(crate) fn map(
-    checked: &Checked,
+    checked: &Compiled,
     plan: &Plan,
     text: &str,
     format: Format,
@@ -386,6 +394,7 @@ impl Mapper<'_> {
                 });
             }
             Action::ForwardAuth(auth) => return self.forward_auth(auth, compiled, place),
+            Action::BasicAuth(auth) => return self.basic_auth(auth, compiled),
             Action::Proxy(proxy) => return self.proxy(proxy, compiled, place),
             Action::Files(files) => {
                 let precompressed: Vec<&str> =
@@ -470,7 +479,7 @@ impl Mapper<'_> {
         place: &Place,
     ) -> Value {
         let (mut origin, mut config) = (None, Value::Null);
-        if let Some(plan::Action::Auth(auth)) = compiled.map(|step| &step.action) {
+        if let Some(plan::Check::Forward(auth)) = check_of(compiled) {
             if let Target::Origin(id) = auth.proxy.to {
                 self.origin_steps
                     .entry(id.0)
@@ -495,6 +504,25 @@ impl Mapper<'_> {
             "kind": "forwardAuth", "terminal": false, "label": &spec.to,
             "config": config, "origin": origin,
         })
+    }
+
+    /// Names of users, and never their hashes.
+    fn basic_auth(&self, spec: &auth::BasicAuthSpec, compiled: Option<&plan::Step>) -> Value {
+        let path = spec.users_file.as_deref();
+        let read = path.is_none_or(|path| self.includes.get(path).is_some());
+        let (mut label, mut config) = (String::new(), Value::Null);
+        if let Some(plan::Check::Basic(auth)) = check_of(compiled) {
+            let names: Vec<&str> = auth.users.iter().map(|user| &*user.name).collect();
+            label = path.map_or_else(|| names.join(", "), |path| path.display().to_string());
+            config = json!({
+                "users": read.then_some(names),
+                "usersFile": path,
+                "challenge": lossy(&auth.challenge),
+                "userHeader": &spec.user_header,
+                "forwardAuthorization": spec.forward_authorization,
+            });
+        }
+        json!({ "kind": "basicAuth", "terminal": false, "label": label, "config": config })
     }
 
     fn proxy(&mut self, spec: &ProxySpec, compiled: Option<&plan::Step>, place: &Place) -> Value {

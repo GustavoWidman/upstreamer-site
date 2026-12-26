@@ -8,6 +8,9 @@ use crate::plan::{Diagnostic, Severity};
 use crate::play::json;
 use serde_json::Value;
 
+/// What unix says of a file that is not there.
+const NOT_FOUND: &str = "No such file or directory (os error 2)";
+
 pub(crate) fn failed(
     found: &[Diagnostic],
     text: &str,
@@ -51,7 +54,11 @@ pub(crate) fn diagnostics(
                 (Some(site), Some(step)) => Some(format!("{site}/{step}")),
                 (site, step) => site.clone().or(step.clone()),
             };
-            let (message, position) = split_position(&d.message);
+            // The step works without its users here, as it does for `check` on a machine that has
+            // no such file.
+            let read = |text: &str| text.replace(&format!("{ABSENT};"), &format!("{NOT_FOUND};"));
+            let (text, whole) = (read(&d.message), read(&d.to_string()));
+            let (message, position) = split_position(&text);
             let position = position.or_else(|| match fragment {
                 None => config.start(&d.pointer),
                 Some(file) => {
@@ -71,7 +78,7 @@ pub(crate) fn diagnostics(
                 "message": message,
                 "line": position.map(|(line, _)| line),
                 "column": position.map(|(_, column)| column),
-                "text": d.to_string(),
+                "text": whole,
             });
             if let Some(path) = absent(message) {
                 let message = format!(

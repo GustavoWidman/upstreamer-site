@@ -3,7 +3,7 @@
 use crate::cache::policy::Freshness;
 use crate::exchange::AuthResult;
 use crate::msg::{ResponseHead, Status};
-use crate::plan::{OriginId, Target};
+use crate::plan::{BasicPlan, OriginId, Target};
 use crate::play::json;
 use crate::play::map::origin_id;
 use serde_json::{Map, Value};
@@ -15,6 +15,8 @@ pub(crate) struct Tape {
     pub main: Phase,
     pub error: Phase,
     in_error: bool,
+    /// The fields that the last `basicAuth` step writes for a user, without the name.
+    writes: Vec<Value>,
 }
 
 #[derive(Default)]
@@ -140,6 +142,51 @@ pub(crate) fn asked(
     TAPE.with_borrow_mut(|tape| {
         if let Some(event) = tape.main.events.last_mut() {
             event["did"] = did;
+        }
+    });
+}
+
+/// The step the main route stopped at wants a login. Unless [`login`] says more, there is none.
+pub(crate) fn asks_for_login(step: &BasicPlan) -> Value {
+    let field = |name: &[u8]| json!({ "name": lossy(name), "value": null });
+    let mut writes = Vec::new();
+    if !step.forward_authorization {
+        writes.push(field(b"authorization"));
+    }
+    writes.extend(step.user_header.iter().map(|header| field(&header.name)));
+    TAPE.with_borrow_mut(|tape| tape.writes = writes);
+    json!({
+        "kind": "basicAuth", "user": null, "login": "none", "result": "denied",
+        "refused": Status::UNAUTHORIZED.code(), "copies": [],
+    })
+}
+
+/// The step the main route stopped at has read the login of `name`, who is one of its users or is
+/// not. Unless it is [`right`], it is wrong.
+pub(crate) fn login(name: &[u8], known: bool) {
+    checked(|did, _| {
+        did["user"] = lossy(name).into();
+        did["login"] = if known { "wrong" } else { "unknown" }.into();
+    });
+}
+
+pub(crate) fn right() {
+    checked(|did, writes| {
+        for field in writes.iter_mut().filter(|f| f["name"] != "authorization") {
+            field["value"] = did["user"].clone();
+        }
+        *did = json!({
+            "kind": "basicAuth", "user": &did["user"], "login": "right",
+            "result": AuthResult::Passed.name(), "copies": std::mem::take(writes),
+        });
+    });
+}
+
+/// Hands on what the last step did, and the fields it writes for a user.
+fn checked(note: impl FnOnce(&mut Value, &mut Vec<Value>)) {
+    TAPE.with_borrow_mut(|tape| {
+        if let Some(event) = tape.main.events.last_mut() {
+            note(&mut event["did"], &mut tape.writes);
         }
     });
 }

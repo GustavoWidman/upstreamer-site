@@ -26,6 +26,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("epitaph
 # What the compiled part of upstreamer uses, at the versions of its lock file: build.rs refuses
 # any other, because their error messages are part of what `upstreamer check` prints.
 [dependencies]
+# Only its limits on the parameters of a hash. Nothing here hashes.
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+base64ct = { version = "1.8", features = ["alloc"] }
 bytes = "1.12"
 httparse = "1.10.1"
 memchr = "2.8"
@@ -37,6 +40,7 @@ serde_json = "1.0.154"
 serde_path_to_error = "0.1.20"
 smallvec = { version = "1.16", features = ["union", "const_generics"] }
 toml_edit = { version = "0.25.19", default-features = false, features = ["parse"] }
+zeroize = "1.9"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { version = "0.3", default-features = false }
