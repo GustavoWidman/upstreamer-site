@@ -91,7 +91,7 @@ function answer(config: string, fitted: Step[], ask: Ask): Answer {
       `the page sends ${FLOOD} requests at once, but the limit lets ${burst} through`,
     );
   }
-  const all = ask === "flood" ? FLOOD : undefined;
+  let all = ask === "flood" ? FLOOD : undefined;
   const steps: Answer["steps"] = [];
   for (const [k, event] of trace.events.entries()) {
     const step = fitted[k];
@@ -101,11 +101,12 @@ function answer(config: string, fitted: Step[], ask: Ask): Answer {
         says: `${burst} pass, the ${FLOOD}st gets 429`,
         answers: true,
       });
-      break;
+      all = burst;
+      continue;
     }
     steps.push({ step, ...told(step, event, trace, all) });
   }
-  const answered = steps.some(({ answers }) => answers);
+  const answered = steps.some(({ step, answers }) => answers && step !== "limit");
   return {
     steps,
     nobody: answered ? undefined : `no step answers, so upstreamer does: ${statusOf(trace)}`,
