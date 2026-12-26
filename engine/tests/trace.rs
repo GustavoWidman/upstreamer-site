@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use support::live::{
     Answer, Program, Seen, Told, auth_server, free_port, headers, origin, plain, secure,
 };
-use support::scenes::{PORTS, Request, Scene, scenes};
+use support::scenes::{CACHED, PORTS, Request, Scene, scenes};
 use support::{Dir, all};
 use upstreamer_playground::{inspect, trace};
 
@@ -56,7 +56,12 @@ fn plays(scene: &Scene) -> Result<(), String> {
     if report["ok"] != true {
         return Err(format!("{}: {report:#}", scene.name));
     }
-    let _program = Program::start(&dir, &[metrics]);
+    // Until a cache on disk is open, the program stores nothing.
+    let open = match config["cache"]["path"].is_string() {
+        true => "response cache in ",
+        false => "",
+    };
+    let _program = Program::start(&dir, &[metrics], open);
 
     let mut answered: BTreeMap<String, u64> = BTreeMap::new();
     let mut problems = Vec::new();
@@ -393,6 +398,42 @@ fn counted(port: u16, answered: &BTreeMap<String, u64>) -> BTreeMap<String, u64>
         std::thread::sleep(Duration::from_millis(100));
     }
     counts
+}
+
+#[test]
+fn a_cache_on_disk_makes_no_difference_to_a_request() {
+    let scenes = scenes();
+    let scene = scenes.iter().find(|scene| scene.name == CACHED).unwrap();
+    let here = |text: &str| {
+        let ports = PORTS.iter().zip(8000..);
+        ports.fold(text.to_owned(), |text, (name, port)| {
+            text.replace(&format!("@{name}@"), &port.to_string())
+        })
+    };
+    let mut config = scene.config.clone();
+    config["version"] = 1.into();
+    config["listen"] = json!({ "http": ["127.0.0.1:8000"], "https": ["127.0.0.1:8001"] });
+    config["acme"] = json!({ "stateDirectory": "/acme" });
+    let in_memory = here(&config.to_string());
+    config["cache"] = json!({ "path": "/cache", "size": "10GiB", "memory": "1GiB" });
+    let on_disk = here(&config.to_string());
+    let map = |text: &str| inspect(text, "json", &BTreeMap::new())["map"]["cache"].clone();
+    assert_eq!(map(&in_memory)["disk"], Value::Null);
+    assert_eq!(map(&on_disk)["size"], 10_u64 << 30);
+    assert_eq!(
+        map(&on_disk)["disk"],
+        json!({ "path": "/cache", "memory": 1 << 30 })
+    );
+    for request in &scene.requests {
+        let headers: Vec<_> = request.headers.iter().map(|(n, v)| [*n, *v]).collect();
+        let asked = json!({
+            "method": request.method, "url": here(request.url), "protocol": request.protocol,
+            "headers": headers, "client": "127.0.0.1",
+        });
+        let of = |text: &str| trace(text, "json", &asked, &BTreeMap::new(), 1_800_000_000);
+        assert_eq!(of(&in_memory)["ok"], true);
+        assert_eq!(of(&in_memory), of(&on_disk), "{asked}");
+    }
 }
 
 #[test]

@@ -867,7 +867,71 @@ fn documents() -> Vec<(&'static str, Value)> {
         ),
         (
             "an unknown key of the store",
-            store(json!({ "path": "/var/cache" }), json!(true)),
+            store(json!({ "dir": "/var/cache" }), json!(true)),
+        ),
+        (
+            "a store on disk",
+            store(json!({ "path": "/var/cache/upstreamer" }), json!(true)),
+        ),
+        (
+            "a store on disk larger than the memory of a page can be",
+            store(
+                json!({
+                    "path": "/var/cache/upstreamer", "size": "100GiB", "memory": "5GiB",
+                    "maxObject": "9GiB",
+                }),
+                json!({ "maxObject": "12GiB" }),
+            ),
+        ),
+        (
+            "an object above an eighth of a large store on disk",
+            store(
+                json!({ "path": "/var/cache/upstreamer", "size": "100GiB" }),
+                json!({ "maxObject": "13GiB" }),
+            ),
+        ),
+        (
+            "a small store on disk",
+            store(json!({ "path": "/x", "size": "9MiB" }), json!(true)),
+        ),
+        (
+            "a store on disk that is too small",
+            store(json!({ "path": "/x", "size": "7MiB" }), json!(true)),
+        ),
+        (
+            "a store on disk with too little memory",
+            store(json!({ "path": "/x", "memory": "7MiB" }), json!(true)),
+        ),
+        (
+            "a store on disk with more memory than size",
+            store(
+                json!({ "path": "/x", "size": "8MiB", "memory": "100MiB" }),
+                json!(true),
+            ),
+        ),
+        (
+            "memory for a store that is not on disk",
+            store(json!({ "memory": "64MiB" }), json!(true)),
+        ),
+        (
+            "a relative path with too little memory",
+            store(json!({ "path": "cache", "memory": 1 }), json!(true)),
+        ),
+        (
+            "an empty path of the store",
+            store(json!({ "path": "" }), json!(true)),
+        ),
+        (
+            "a path of the store that is no text",
+            store(json!({ "path": true }), json!(true)),
+        ),
+        (
+            "memory that is no size",
+            store(json!({ "path": "/x", "memory": "much" }), json!(true)),
+        ),
+        (
+            "a store on disk that no step uses",
+            store(json!({ "path": "/x" }), json!(false)),
         ),
         (
             "a store that no step uses",
