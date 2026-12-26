@@ -1,6 +1,6 @@
 /** What came back for one request: the status, why, and the headers on both sides. */
 import { element, paragraph } from "./elements";
-import type { RequestTrace } from "./engine-types";
+import type { Check, RequestTrace } from "./engine-types";
 import type { Running } from "./model";
 import { outcomeText, statusText } from "./words";
 
@@ -24,6 +24,10 @@ function statusOf({ response, outcome, error }: RequestTrace): number | null {
   return "status" in final && final.status ? final.status : null;
 }
 
+/** The auth servers that were asked, in turn. */
+const checksOf = ({ events }: RequestTrace): Check[] =>
+  events.flatMap(({ did }) => (did?.kind === "forwardAuth" ? did : []));
+
 /** The answer as elements. The first of them is the status line. */
 export function answerOf(trace: RequestTrace, running: Running): HTMLElement[] {
   const { response, outcome, error } = trace;
@@ -32,9 +36,13 @@ export function answerOf(trace: RequestTrace, running: Running): HTMLElement[] {
   const bad = status === null || status >= 400;
   const number = element("b", bad ? "bad" : "", status === null ? "no answer" : String(status));
   let text = status === null ? "" : statusText(status);
-  if (response?.from === "origin") {
+  const checks = checksOf(trace);
+  if (response && response.from !== "upstreamer") {
     const tried = outcome.kind === "proxy" ? outcome.attempts : undefined;
-    const origin = tried?.findLast((one) => !one.refused)?.origin;
+    const origin =
+      response.from === "auth"
+        ? checks.at(-1)?.origin
+        : tried?.findLast((one) => !one.refused)?.origin;
     const name = running.urls.get(origin ?? "")?.replace(/^https?:\/\//, "");
     text += `, from ${name ?? "a pod"}`;
   }
@@ -52,7 +60,14 @@ export function answerOf(trace: RequestTrace, running: Running): HTMLElement[] {
       ...response.headers.map(([header, value]) => `${header}: ${value}`),
       ...response.removes.map((header) => `${header}: removed`),
     ];
-    if (headers.length > 0) parts.push(details("headers it adds", headers.join("\n")));
+    const title = response.from === "auth" ? "headers" : "headers it adds";
+    if (headers.length > 0) parts.push(details(title, headers.join("\n")));
+  }
+  for (const { ask, answer } of checks) {
+    parts.push(details("what the auth server gets", ask.raw.trim()));
+    if (!answer) continue;
+    const fields = answer.headers.map(([name, value]) => `${name}: ${value}`);
+    parts.push(details("what it answers", [answer.status, ...fields].join("\n")));
   }
   if (outcome.kind === "proxy" && outcome.upstream && !outcome.failed) {
     parts.push(details("what the origin gets", outcome.upstream.raw.trim()));

@@ -1,6 +1,7 @@
 /** What the page says about a config and a request, in few words made from the engine's facts. */
 import type {
   Because,
+  Check,
   Listener,
   Matcher,
   Outcome,
@@ -8,7 +9,7 @@ import type {
   StepCache,
   StepEvent,
 } from "./engine-types";
-import { kindOf, time } from "./kinds";
+import { kindOf, question, time } from "./kinds";
 import type { Row } from "./model";
 
 const PLACES: Partial<Record<Matcher["test"], (name: string) => string>> = {
@@ -94,9 +95,14 @@ export function rowText({ step }: Row): { name: string; label: string } {
 /** What a step says about a request that came to it: why it ran or did not, and what it did. */
 export function eventText(event: StepEvent, { step }: Row): string {
   const { did } = event;
-  const deed = did ? kindOf(step.action).deed?.(did) : "";
+  const deed =
+    did?.kind === "ambiguous" ? "not in every reading" : did && kindOf(step.action).deed?.(did);
   return [reason(event), deed].filter(Boolean).join(" · ");
 }
+
+/** What a step says while the auth server it asks has not answered yet. */
+export const askText = (event: StepEvent, check: Check): string =>
+  [reason(event), question(check)].filter(Boolean).join(" · ");
 
 const REASONS: Record<number, string> = {
   200: "ok",

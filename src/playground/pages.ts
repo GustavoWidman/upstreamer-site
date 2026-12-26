@@ -13,6 +13,7 @@ export const PAGES = {
   files: page("static files", "static-files"),
   cache: page("caching", "caching"),
   balance: page("load balancing", "load-balancing"),
+  auth: page("forward auth", "forward-auth"),
   limits: page("rate limits", "rate-limits"),
   body: page("body limits", "body-limits"),
   errors: page("errors", "errors"),

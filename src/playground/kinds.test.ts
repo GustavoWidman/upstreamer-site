@@ -34,6 +34,39 @@ describe("a kind the page does not know", () => {
   });
 });
 
+describe("an auth step", () => {
+  const login = {
+    step: { action: action("forwardAuth", { label: "http://10.0.0.9:1/check" }) },
+  } as unknown as Row;
+  const ask = {
+    headers: [
+      ["x-forwarded-method", "POST"],
+      ["x-forwarded-uri", "/a?b"],
+    ],
+  };
+  const says = (did: object): string => {
+    const event = { step: "s", matched: true, because: null };
+    const check = { kind: "forwardAuth", ask, copies: [], ...did };
+    return eventText({ ...event, did: check as unknown as Did } as StepEvent, login);
+  };
+
+  test("leaves the name of the server to its wheel", () => {
+    expect(rowText(login)).toEqual({ name: "forward auth", label: "" });
+  });
+
+  test("says what it asked and what came back", () => {
+    const copies = [
+      { name: "remote-user", value: "ada" },
+      { name: "remote-name", value: null },
+    ];
+    const answer = (status: number, headers: string[][] = []) => ({ answer: { status, headers } });
+    expect(says({ ...answer(200), copies })).toBe("POST /a?b? 200 · remote-user: ada");
+    expect(says(answer(401))).toBe("POST /a?b? 401");
+    expect(says(answer(302, [["location", "https://b/"]]))).toBe("POST /a?b? 302 → https://b/");
+    expect(says({ answer: null })).toBe("POST /a?b? no answer");
+  });
+});
+
 describe("a proxy with a cache", () => {
   const row = (ttl: Record<string, number>) => {
     const step = { action: action("proxy", { label: "2 origins", config: { cache: { ttl } } }) };

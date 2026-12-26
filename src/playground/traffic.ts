@@ -8,7 +8,7 @@
 import { Balancer } from "./balance";
 import { Buckets } from "./bucket";
 import { type Fill, type Lookup, Store } from "./cache";
-import type { Answer, Course } from "./course";
+import { type Answer, type Course, UNANSWERED } from "./course";
 import type { ConfigMap, Limit, Origin, Pool } from "./engine-types";
 import { Health } from "./health";
 import { Meter } from "./meter";
@@ -38,6 +38,8 @@ const VARIES = 0.5;
 /** An origin as the worker sees it. Its identity is its URL, so it outlives a reload. */
 export class OriginState {
   condition: Condition = "up";
+  /** What it answers as an auth server: one of {@link VERDICTS}. */
+  says = 200;
   busy = 0;
   readonly asked = new Meter();
   constructor(
@@ -82,6 +84,10 @@ export interface Flight {
   arrivesAt: number;
   /** The status it carries once it is an answer. */
   status: number | undefined;
+  /** The step it is with an auth server for, until the step has the answer. */
+  asks: string | undefined;
+  /** That answer, on its way to the step. */
+  verdict: number | undefined;
 }
 
 interface Ride extends Flight {
@@ -220,6 +226,8 @@ export class Traffic {
       leftAt: this.clock,
       arrivesAt: this.clock,
       status: undefined,
+      asks: undefined,
+      verdict: undefined,
       passed: 0,
       tried: [],
       ahead: [],
@@ -240,6 +248,12 @@ export class Traffic {
     for (const ride of this.rides) {
       if (working(ride) && ride.plan.origins.get(ride.to) === origin) ride.arrivesAt = this.clock;
     }
+  }
+
+  /** Makes an auth server answer with a status from here on. */
+  tell(id: string, says: number): void {
+    const origin = this.plan.origins.get(id);
+    if (origin) origin.says = says;
   }
 
   /** Forgets every request and count. Origins keep their state, and the cache its responses. */
@@ -278,8 +292,9 @@ export class Traffic {
 
   private arrive(ride: Ride): void {
     if (ride.status !== undefined) return ride.to === CLIENT ? this.done(ride) : this.goBack(ride);
+    if (ride.verdict !== undefined) return this.told(ride, ride.verdict);
     const origin = ride.plan.origins.get(ride.to);
-    if (origin) return this.atOrigin(ride, origin);
+    if (origin) return ride.asks ? this.atServer(ride, origin) : this.atOrigin(ride, origin);
     if (ride.waits) {
       ride.waits.waiting.delete(ride);
       ride.waits = undefined;
@@ -289,6 +304,7 @@ export class Traffic {
     const pass = course.passes[ride.passed];
     if (pass) {
       ride.passed += 1;
+      if (pass.check) return this.ask(ride, pass.step, pass.check.origin);
       if (this.refuses(ride, pass)) return;
       return this.goOn(ride);
     }
@@ -308,6 +324,35 @@ export class Traffic {
     else if (end.kind === "proxy") this.move(ride, end.step);
     else if (end.unanswered) this.move(ride, END);
     else this.answer(ride, end.answer);
+  }
+
+  private ask(ride: Ride, step: string, server: string): void {
+    const state = ride.plan.origins.get(server);
+    if (!state) return this.goOn(ride);
+    state.busy += 1;
+    ride.asks = step;
+    this.move(ride, server);
+  }
+
+  private atServer(ride: Ride, server: OriginState): void {
+    if (!working(ride)) server.asked.add(this.clock);
+    if (server.condition !== "down" && !working(ride)) return this.work(ride, server.condition);
+    server.busy -= 1;
+    ride.verdict = server.condition === "down" ? UNANSWERED : server.says;
+    this.move(ride, ride.asks!);
+  }
+
+  /** The step has the auth server's answer. */
+  private told(ride: Ride, verdict: number): void {
+    const [meters, pass] = [this.meters(ride.to), ride.course.passes[ride.passed - 1]];
+    ride.asks = undefined;
+    ride.verdict = undefined;
+    if (verdict === 200) {
+      meters.ran.add(this.clock);
+      return this.goOn(ride);
+    }
+    meters.refused.add(this.clock);
+    this.answer(ride, pass?.check?.answers[verdict] ?? { status: verdict, passes: [] });
   }
 
   private refuses(ride: Ride, { step, bucket }: Course["passes"][number]): boolean {
@@ -419,14 +464,16 @@ export class Traffic {
     this.move(ride, picked);
   }
 
+  /** Keeps a request where it is for as long as an answer takes. */
+  private work(ride: Ride, condition: "up" | "slow"): void {
+    const varied = 1 - VARIES / 2 + VARIES * this.around.random();
+    this.move(ride, ride.to, ANSWERS_IN[condition] * varied);
+  }
+
   private atOrigin(ride: Ride, origin: OriginState): void {
     if (!working(ride)) origin.asked.add(this.clock);
     if (origin.condition === "down") return this.failed(ride, origin);
-    if (!working(ride)) {
-      const varied = 1 - VARIES / 2 + VARIES * this.around.random();
-      this.move(ride, ride.to, ANSWERS_IN[origin.condition] * varied);
-      return;
-    }
+    if (!working(ride)) return this.work(ride, origin.condition);
     origin.busy -= 1;
     origin.health.answered(this.clock);
     const { end } = ride.course;

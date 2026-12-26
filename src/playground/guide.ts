@@ -9,6 +9,7 @@ const KEYS: [RegExp, Page][] = [
   [/\btrustedProxies\b/, PAGES.cdn],
   [/\baccessLog\b/, PAGES.observe],
   [/\b(cache|ttl|staleWhileRevalidate|staleIfError|maxObject|statusHeader)\b/, PAGES.cache],
+  [/\b(forwardAuth|copyHeaders|denied)\b/, PAGES.auth],
   [/\b(balance|retries|failStatuses|health|weight)\b/, PAGES.balance],
   [/\bkubernetes\b/, PAGES.kubernetes],
   [/\[\[?sites\.errors/, PAGES.errors],

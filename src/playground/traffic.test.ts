@@ -387,6 +387,64 @@ describe("retries and health", () => {
   });
 });
 
+describe("an auth server", () => {
+  const LOGIN = course({
+    passes: [
+      {
+        step: "login",
+        check: {
+          origin: "auth",
+          answers: {
+            302: { status: 302, passes: [] },
+            401: { status: 403, passes: ["sorry"] },
+            502: { status: 502, passes: [] },
+          },
+        },
+      },
+    ],
+    end: { pool: null, origin: "app" },
+  });
+  const made = () => traffic({ origins: [origin("auth"), origin("app")] });
+  const steps = (one: Traffic) => {
+    const { ran, refused } = one.steps.get("login")!;
+    return [ran.total, refused.total];
+  };
+
+  test("is asked about each request, which then goes on", () => {
+    const one = made();
+    run(one, LOGIN, 10, 2);
+    expect([asked(one, "auth"), asked(one, "app")]).toEqual([20, 20]);
+    expect(steps(one)).toEqual([20, 0]);
+    expect(one.statuses).toEqual(new Map([[200, 20]]));
+  });
+
+  test.each([
+    [401, 403],
+    [302, 302],
+  ])("that answers %d ends them at the step", (says, gets) => {
+    const one = made();
+    one.tell("auth", says);
+    run(one, LOGIN, 10, 2);
+    expect([asked(one, "auth"), asked(one, "app")]).toEqual([20, 0]);
+    expect(steps(one)).toEqual([0, 20]);
+    expect(one.statuses).toEqual(new Map([[gets, 20]]));
+  });
+
+  test("lets nobody through when it is down, nor those it was asked about", () => {
+    const one = made();
+    one.next = () => LOGIN;
+    one.send(LOGIN);
+    one.advance(0.15);
+    one.put("auth", "down");
+    one.advance(1);
+    run(one, LOGIN, 10, 1);
+    expect(asked(one, "app")).toBe(0);
+    expect(one.statuses).toEqual(new Map([[502, 11]]));
+    expect(one.origin("auth")!.busy).toBe(0);
+    expect(one.flights.size).toBe(0);
+  });
+});
+
 describe("the response cache", () => {
   const looksUp = (over: Partial<CacheOutcome> = {}): CacheOutcome => ({
     result: "miss",

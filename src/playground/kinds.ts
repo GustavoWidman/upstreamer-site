@@ -3,9 +3,10 @@
  * docs and what it does to a request beside letting it on. A kind that has no row here is drawn as
  * a plain ring, and told in the engine's words.
  */
-import type { ActionKind, Did, Limit, StepAction, StepCache } from "./engine-types";
+import type { ActionKind, Check, Did, Limit, StepAction, StepCache } from "./engine-types";
 import { type Page, PAGES } from "./pages";
 import {
+  check,
   collar,
   dial,
   files,
@@ -48,6 +49,21 @@ const rewritten = (did: Did): string => {
   if (did.kind === "tryFiles" && did.found === null) return "none of them is there";
   return "to" in did && did.from !== did.to ? `→ ${did.to}` : "";
 };
+
+/** What a step asks an auth server about a request. */
+export function question({ ask }: Check): string {
+  const field = (wanted: string) => ask.headers.find(([name]) => name === wanted)?.[1] ?? "";
+  return `${field("x-forwarded-method")} ${field("x-forwarded-uri")}?`;
+}
+
+/** What the server answers, and what the request goes on with. */
+function verdict({ answer, copies }: Check): string {
+  if (!answer) return "no answer";
+  const location = answer.headers.find(([name]) => name === "location")?.[1];
+  const fields = copies.flatMap(({ name, value }) => (value === null ? [] : `${name}: ${value}`));
+  const said = `${answer.status}${location ? ` → ${location}` : ""}`;
+  return [said, fields.join(", ")].filter(Boolean).join(" · ");
+}
 
 /** Seconds in the largest unit that leaves no rest, as a config would have them. */
 export function time(seconds: number): string {
@@ -108,6 +124,14 @@ const KINDS: Record<ActionKind | "cachedProxy", Kind> = {
     },
   },
   maxBody: { shape: throat, page: PAGES.body, name: "max body" },
+  forwardAuth: {
+    shape: check,
+    page: PAGES.auth,
+    name: "forward auth",
+    // Its wheel names the server.
+    label: () => "",
+    deed: (did) => (did.kind === "forwardAuth" ? `${question(did)} ${verdict(did)}` : ""),
+  },
   routes: { shape: frame, page: PAGES.routes },
   firstOf: {
     shape: frame,
