@@ -3,6 +3,8 @@ import { playgroundLink, sharedConfig } from "../lib/share";
 
 const NOW = "playground";
 const BEFORE = "playground-before";
+const GOOD = "playground-good";
+const FILES = "playground-files";
 
 function read(key: string): string | undefined {
   try {
@@ -12,20 +14,33 @@ function read(key: string): string | undefined {
   }
 }
 
-/** Keeps a text. Where the browser allows no storage, the text lives as long as the page. */
-export function keep(text: string): void {
+/** Where the browser allows no storage, a text lives as long as the page. */
+function write(key: string, text: string): void {
   try {
-    localStorage.setItem(NOW, text);
+    localStorage.setItem(key, text);
   } catch {}
+}
+
+export const keep = (text: string): void => write(NOW, text);
+
+/** Keeps the last text that compiled, to run while the one that is written does not. */
+export const keepGood = (text: string): void => write(GOOD, text);
+export const good = (): string | undefined => read(GOOD);
+
+/** Keeps the files a config includes, by path. */
+export const keepFiles = (files: Record<string, string>): void =>
+  write(FILES, JSON.stringify(files));
+
+export function keptFiles(): Record<string, string> {
+  try {
+    return JSON.parse(read(FILES) ?? "{}") as Record<string, string>;
+  } catch {
+    return {};
+  }
 }
 
 /** Sets a text aside that another one is about to replace. */
-export function setAside(text: string): void {
-  try {
-    localStorage.setItem(BEFORE, text);
-  } catch {}
-}
-
+export const setAside = (text: string): void => write(BEFORE, text);
 export const aside = (): string | undefined => read(BEFORE);
 
 /**
@@ -39,6 +54,7 @@ export async function opened(): Promise<string | undefined> {
   history.replaceState(history.state, "", location.pathname + location.search);
   if (kept !== undefined && kept !== shared) setAside(kept);
   keep(shared);
+  keepFiles({});
   return shared;
 }
 

@@ -3,19 +3,31 @@ import { copy, say } from "../scripts/copy";
 import type { Course } from "./course";
 import { Drawing, type Look, type Mover, type Show } from "./drawing";
 import { Editor, type Mark } from "./editor";
+import { answerOf } from "./answer";
+import { button, paragraph, write } from "./elements";
 import { ask } from "./engine";
-import type { Diagnostic, Report, RequestTrace } from "./engine-types";
+import type { Diagnostic, Report } from "./engine-types";
 import { fixFor } from "./fix";
 import { guide } from "./guide";
 import { formatOf } from "./highlight";
 import { lineMap, onRows, type Row, rowAt, type Running, running, siteAt } from "./model";
 import { baseOf, candidates, fromVisitor, parseRequest, type Suggestion } from "./request";
-import { INTAKE, Shaft, write } from "./shaft";
+import { INTAKE, Shaft } from "./shaft";
 import { FIRST, STARTS } from "./starts";
-import { aside, keep, linkTo, opened, setAside } from "./store";
+import {
+  aside,
+  good,
+  keep,
+  keepFiles,
+  keepGood,
+  keptFiles,
+  linkTo,
+  opened,
+  setAside,
+} from "./store";
 import { type Condition, Traffic, working } from "./traffic";
 import { Walk } from "./walk";
-import { outcomeText, statusText } from "./words";
+import { statusText } from "./words";
 
 const $ = <E extends HTMLElement>(selector: string): E => {
   const found = document.querySelector<E>(selector);
@@ -205,7 +217,10 @@ const editor = new Editor({
     if (file === null) {
       main = text;
       keep(text);
-    } else includes[file] = text;
+    } else {
+      includes[file] = text;
+      keepFiles(includes);
+    }
     void compile();
   },
   moved: (line) => caret(line),
@@ -250,17 +265,29 @@ async function compile(): Promise<void> {
   if (turn !== compiling) return;
   window.clearTimeout(judging);
   if (!report.ok) {
-    judging = window.setTimeout(judge, now ? PATIENCE : 0, report.diagnostics);
+    const patience = now ? PATIENCE : 0;
+    if (!now) await standIn();
+    if (turn === compiling) judging = window.setTimeout(judge, patience, report.diagnostics);
     return;
   }
+  keepGood(asked.text);
   run(report, asked.text);
+}
+
+/** Runs the last config that was good, or the first one, when the page opens on a mistake. */
+async function standIn(): Promise<void> {
+  for (const text of [good() ?? FIRST, FIRST]) {
+    const report = await ask("inspect", { text, format: formatOf(text), includes });
+    if (now) return;
+    if (report.ok) run(report, text);
+  }
 }
 
 /** Puts a config that compiled to work. */
 function run(report: Extract<Report, { ok: true }>, text: string): void {
   now = running(report, text, now);
   traffic.load(now.map);
-  verdict(report.summary, report.warnings);
+  if (text === main) verdict(report.summary, report.warnings);
   site = Math.min(site, now.sites.length - 1);
   wheels.clear();
   origins.clear();
@@ -287,21 +314,6 @@ function marksOf(diagnostics: Diagnostic[]): Mark[] {
 function verdict(text: string, warnings: Diagnostic[] = []): void {
   editor.mark(marksOf(warnings));
   verdictBox.replaceChildren(paragraph(text), ...warnings.map((one) => told(one)));
-}
-
-function paragraph(text: string, name = ""): HTMLElement {
-  const made = document.createElement("p");
-  if (name) made.className = name;
-  made.textContent = text;
-  return made;
-}
-
-function button(text: string, press: () => void): HTMLButtonElement {
-  const made = document.createElement("button");
-  made.type = "button";
-  made.textContent = text;
-  made.addEventListener("click", press);
-  return made;
 }
 
 /** A message of the compiler, which leads to its place in the file. */
@@ -349,9 +361,16 @@ function edit(path: string | null): void {
     includes[path] = path.endsWith(".json")
       ? '{\n  "fragment": 1,\n  "routes": [\n    { "respond": { "body": "hello\\n" } }\n  ]\n}\n'
       : 'fragment = 1\nroutes = [{ respond.body = "hello\\n" }]\n';
+    keepFiles(includes);
   }
   file = path;
   editor.start(path === null ? main : includes[path]!);
+  tabsOfFiles();
+  void compile();
+}
+
+/** Shows a button for each file, where there is more than the config. */
+function tabsOfFiles(): void {
   const paths = [null, ...Object.keys(includes)];
   files.hidden = paths.length === 1;
   files.replaceChildren(
@@ -361,13 +380,13 @@ function edit(path: string | null): void {
       return made;
     }),
   );
-  void compile();
 }
 
 /** Puts another config in place of the one in the editor. */
 function replace(text: string): void {
   if (main !== text && !Object.values(STARTS).includes(main)) setAside(main);
   includes = {};
+  keepFiles(includes);
   if (file !== null) edit(null);
   files.hidden = true;
   site = 0;
@@ -608,68 +627,14 @@ async function send(slowly = true): Promise<void> {
     },
     () => {
       editor.light([]);
-      reply(trace, running);
+      const told = answerOf(trace, running);
+      answer.replaceChildren(...told);
+      say(told[0]!.textContent ?? "");
     },
   );
   if (!slowly || calm.matches || $(".picture").dataset.machine !== "on") walk.finish();
   drawing.wake();
 }
-
-function reply(trace: RequestTrace, running: Running): void {
-  const { response, outcome, error } = trace;
-  const final = error?.outcome ?? outcome;
-  const status = response
-    ? (response.status ?? 200)
-    : "status" in final && final.status
-      ? final.status
-      : null;
-  const origin =
-    outcome.kind === "proxy" ? outcome.attempts?.findLast((one) => !one.refused) : null;
-  const name = origin && running.urls.get(origin.origin)?.replace(/^https?:\/\//, "");
-  const head = document.createElement("p");
-  head.className = "status";
-  const number = document.createElement("b");
-  number.textContent = status === null ? "no answer" : String(status);
-  number.classList.toggle("bad", status === null || status >= 400);
-  head.append(number, status === null ? "" : ` ${statusText(status)}`);
-  if (response?.from === "origin") head.append(`, from ${name ?? "a pod"}`);
-  const parts: Node[] = [head];
-  const why = outcomeText(outcome);
-  if (why) parts.push(paragraph(why, "why"));
-  if (final.kind === "files") {
-    const path = final.path ?? final.root;
-    parts.push(paragraph(final.assumed ? `${path}, if it is there` : path, "why code"));
-  }
-  if ("body" in final && final.body) parts.push(paragraph(final.body, "why code"));
-  if (response) {
-    const headers = [
-      ...response.headers.map(([header, value]) => `${header}: ${value}`),
-      ...response.removes.map((header) => `${header}: removed`),
-    ];
-    if (headers.length > 0) parts.push(details("headers it adds", headers.join("\n")));
-  }
-  if (outcome.kind === "proxy" && outcome.upstream && !outcome.failed) {
-    parts.push(details("what the origin gets", outcome.upstream.raw.trim()));
-  }
-  answer.replaceChildren(...parts);
-  say(`${head.textContent}`);
-}
-
-function details(title: string, text: string): HTMLElement {
-  const made = document.createElement("details");
-  const summary = document.createElement("summary");
-  summary.textContent = title;
-  const code = document.createElement("pre");
-  code.textContent = text;
-  made.append(summary, code);
-  made.open = unfolded.has(title);
-  made.addEventListener("toggle", () => {
-    if (made.open) unfolded.add(title);
-    else unfolded.delete(title);
-  });
-  return made;
-}
-const unfolded = new Set<string>();
 
 $(".send").addEventListener("click", () => void send());
 
@@ -811,7 +776,9 @@ window.addEventListener("hashchange", async () => {
 async function start(): Promise<void> {
   const text = (await opened()) ?? FIRST;
   main = text;
+  includes = keptFiles();
   if (text !== editor.text) editor.start(text);
+  tabsOfFiles();
   menu();
   setRate();
   open(narrow.matches ? "file" : "traffic");

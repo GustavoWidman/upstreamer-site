@@ -3,6 +3,7 @@
  * the requests. They are the drawing in words, for everyone and for a screen reader.
  */
 import type { Drawing, Layout, PartSlot, WheelSlot } from "./drawing";
+import { element, write } from "./elements";
 import { kindOf } from "./kinds";
 import type { Row, Running, SiteView, Wheel } from "./model";
 import { intake as bell } from "./solids";
@@ -49,22 +50,6 @@ function shortNames(wheels: Wheel[]): string[] {
   if (wheels.length < 2) return wheels.map(({ name }) => name);
   if (same(2)) return parts.map((part) => part[1]!);
   return same(1) ? parts.map((part) => part[2] ?? part[1]!) : wheels.map(({ name }) => name);
-}
-
-function element<K extends keyof HTMLElementTagNameMap>(
-  name: K,
-  className = "",
-  ...children: (Node | string)[]
-): HTMLElementTagNameMap[K] {
-  const made = document.createElement(name);
-  if (className) made.className = className;
-  made.append(...children);
-  return made;
-}
-
-/** Writes a text where it is not already. */
-export function write(node: Element, text: string): void {
-  if (node.textContent !== text) node.textContent = text;
 }
 
 export class Shaft {

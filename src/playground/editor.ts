@@ -26,6 +26,22 @@ interface Options {
   enter?(): void;
 }
 
+/**
+ * The pixels a browser keeps at each side of a field, whatever its padding: three in many versions
+ * of iOS, none elsewhere. A line of ten letters tells, which wraps where they are kept.
+ */
+function keptAside(): number {
+  const probe = document.createElement("textarea");
+  probe.value = "0123456789";
+  probe.style.cssText =
+    "position:absolute;visibility:hidden;height:0;padding:0;border:0;overflow:hidden;" +
+    "font:16px/20px monospace;overflow-wrap:anywhere;width:calc(10ch + 2px)";
+  document.body.append(probe);
+  const wraps = probe.scrollHeight > 30;
+  probe.remove();
+  return wraps ? 3 : 0;
+}
+
 export class Editor {
   readonly field: HTMLTextAreaElement;
   private readonly paper: HTMLElement;
@@ -37,6 +53,7 @@ export class Editor {
   constructor(private readonly options: Options) {
     this.field = options.box.querySelector("textarea")!;
     this.paper = options.box.querySelector("pre")!;
+    options.box.style.setProperty("--kept", `${keptAside()}px`);
     this.field.addEventListener("input", () => this.edited());
     this.field.addEventListener("keydown", (event) => this.key(event));
     document.addEventListener("selectionchange", () => {

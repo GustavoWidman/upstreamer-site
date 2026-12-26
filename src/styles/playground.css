@@ -23,6 +23,8 @@
 
 /* The three tones of code, for the file and for a request. */
 .code {
+  --left: calc(var(--side) + 3.4ch);
+  --right: var(--side);
   position: relative;
   overflow: hidden auto;
   overscroll-behavior: contain;
@@ -36,7 +38,7 @@
   width: 100%;
   min-height: 100%;
   margin: 0;
-  padding: 6px var(--side) 24px calc(var(--side) + 3.4ch);
+  padding: 6px var(--right) 24px var(--left);
   border: 0;
   font: inherit;
   letter-spacing: 0;
@@ -53,17 +55,13 @@
   outline: 0;
   border-radius: 0;
   resize: none;
+  /* `--kept` is what the browser keeps at each side of a field beside this. */
+  padding-right: calc(var(--right) - var(--kept, 0px));
+  padding-left: calc(var(--left) - var(--kept, 0px));
   background: none;
   color: transparent;
   caret-color: var(--hot);
   appearance: none;
-}
-/* The field of an iPhone keeps three pixels at each side that no style takes away. */
-@supports (-webkit-touch-callout: none) {
-  .code textarea {
-    padding-right: calc(var(--side) - 3px);
-    padding-left: calc(var(--side) + 3.4ch - 3px);
-  }
 }
 .code textarea::selection {
   background: rgb(242 120 95 / 0.36);
@@ -588,21 +586,15 @@
   background: var(--well);
 }
 .sheet {
+  --left: 14px;
+  --right: 92px;
   min-height: 54px;
 }
 .sheet pre,
 .sheet textarea {
   min-height: 54px;
-  padding: 15px 92px 15px 14px;
-}
-.sheet textarea {
-  padding: 15px 92px 15px 14px;
-}
-@supports (-webkit-touch-callout: none) {
-  .sheet textarea {
-    padding-right: 89px;
-    padding-left: 11px;
-  }
+  padding-top: 15px;
+  padding-bottom: 15px;
 }
 .write:focus-within {
   outline: 2px solid var(--edge);
@@ -757,6 +749,8 @@
     padding: 0;
   }
   .paper {
+    --left: 3.6ch;
+    --right: 12px;
     grid-row: 3;
   }
   .tools {
@@ -776,11 +770,6 @@
   }
   .paper {
     font-size: 15px;
-  }
-  .paper pre,
-  .paper textarea {
-    padding-right: 12px;
-    padding-left: 3.6ch;
   }
   .play .tabs .small {
     display: none;
