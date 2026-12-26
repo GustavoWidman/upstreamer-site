@@ -1,0 +1,80 @@
+---
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import Base from "../layouts/Base.astro";
+import { highlight } from "../playground/highlight";
+import first from "../playground/starts/shop.toml?raw";
+import "../styles/playground.css";
+
+const lines = highlight(first, "toml");
+---
+
+<Base
+  title="playground · upstreamer"
+  description="write an upstreamer config, get the compiler's own answer while you type, and watch requests run through it."
+>
+  <Header here="playground" />
+  <main id="main" class="play" data-open="file" data-mode="traffic">
+    <h1 class="unseen">playground</h1>
+    <noscript>
+      <p class="needs">the playground runs upstreamer's compiler in your browser, and needs javascript for it.</p>
+    </noscript>
+
+    <section class="file" aria-label="config">
+      <div class="tools">
+        <label class="starts"><span>examples</span><select aria-label="start from an example"></select></label>
+        <div class="files" hidden></div>
+        <a class="guide" href="/docs/config">docs: every key</a>
+        <button type="button" class="copy">copy</button>
+        <button type="button" class="share">share</button>
+      </div>
+      <div class="paper code">
+        <pre aria-hidden="true">{lines.map((tokens) => <div>{tokens.length === 0 || tokens.every((t) => t.text === "") ? <br /> : tokens.map(({ text, tone }) => tone ? <span class={tone}>{text}</span> : text)}</div>)}</pre>
+        <textarea aria-label="config" aria-describedby="leave" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" wrap="soft">{first}</textarea>
+      </div>
+      <p id="leave" class="unseen">escape, then tab, leaves the editor</p>
+      <div class="verdict" role="status"></div>
+    </section>
+
+    <section class="machine" aria-label="running config">
+      <div class="sites" hidden></div>
+      <div class="shaft">
+        <div class="picture" aria-hidden="true"></div>
+        <ol class="rows" role="list"></ol>
+      </div>
+    </section>
+
+    <section class="ask" aria-label="requests">
+      <div class="tabs">
+        <button type="button" data-tab="file" class="small">file</button>
+        <button type="button" data-tab="traffic">traffic</button>
+        <button type="button" data-tab="request">one request</button>
+      </div>
+      <div class="panel traffic">
+        <p class="rate">
+          <output>12</output>
+          <span>requests a second<br />from <button type="button" class="crowd">one client</button></span>
+        </p>
+        <input class="slider" type="range" min="0" max="100" value="26" aria-label="requests a second" />
+        <div class="paths" data-for="traffic" role="group" aria-label="what they ask for"></div>
+        <ul class="counts" role="list" aria-label="answers"></ul>
+      </div>
+      <div class="panel request">
+        <div class="write">
+          <div class="sheet code">
+            <pre aria-hidden="true"></pre>
+            <textarea aria-label="request" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send" rows="1"></textarea>
+          </div>
+          <button type="button" class="send">send</button>
+        </div>
+        <div class="paths" data-for="request" role="group" aria-label="requests to try"></div>
+        <label class="from">from <input value="203.0.113.7" inputmode="decimal" autocomplete="off" spellcheck="false" size="15" /></label>
+        <div class="answer"></div>
+      </div>
+    </section>
+  </main>
+  <Footer />
+</Base>
+<script>
+  import "../playground/main";
+</script>

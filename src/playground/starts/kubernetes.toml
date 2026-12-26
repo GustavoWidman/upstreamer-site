@@ -1,0 +1,17 @@
+version = 1
+
+[[sites]]
+name = "web"
+hosts = ["app.example.com"]
+tls = { cert = "/etc/ssl/app.pem", key = "/etc/ssl/app.key" }
+
+[[sites.routes]]
+name = "api"
+when.path = "/api/*"
+[sites.routes.proxy]
+to.kubernetes = { namespace = "shop", selector = "app=api", port = 8080 }
+balance = "p2c"
+
+[[sites.routes]]
+name = "web"
+proxy.to.kubernetes = { namespace = "shop", service = "web", port = "http" }

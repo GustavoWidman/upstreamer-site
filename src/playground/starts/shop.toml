@@ -1,0 +1,19 @@
+version = 1
+acme.stateDirectory = "/var/lib/upstreamer"
+
+[[sites]]
+name = "shop"
+hosts = ["shop.example.com"]
+tls.acme.email = "ops@example.com"
+
+[[sites.routes]]
+when.path = "/api/*"
+limit.rate = "50/s"
+
+[[sites.routes]]
+when.path = "/api/*"
+proxy.balance = "leastRequests"
+proxy.to = ["http://10.0.0.1:3000", "http://10.0.0.2:3000", "http://10.0.0.3:3000"]
+
+[[sites.routes]]
+files.root = "/srv/shop"

@@ -1,0 +1,22 @@
+version = 1
+acme.stateDirectory = "/var/lib/upstreamer"
+
+[[sites]]
+name = "site"
+hosts = ["example.com"]
+tls.acme.email = "ops@example.com"
+
+[[sites.routes]]
+when.path = "/assets/*"
+headers.Cache-Control = "public, max-age=31536000, immutable"
+
+[[sites.routes]]
+when.path = "/blog/*"
+redirect = { to = "https://blog.example.com{uri}", status = 308 }
+
+[[sites.routes]]
+files = { root = "/srv/site", precompressed = ["br", "gzip"] }
+
+[[sites.errors]]
+status = [404]
+routes = [{ rewrite = "/404.html" }, { files.root = "/srv/site" }]

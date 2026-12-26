@@ -1,0 +1,32 @@
+version = 1
+acme.stateDirectory = "/var/lib/upstreamer"
+
+[[sites]]
+name = "store"
+hosts = ["store.example.com"]
+tls.acme.email = "ops@example.com"
+
+# The same cart always reaches the same origin.
+[[sites.routes]]
+name = "cart"
+when.path = "/cart/*"
+[sites.routes.proxy]
+to = ["http://10.0.1.11:8080", "http://10.0.1.12:8080"]
+balance.hash = "{cookie.cart}"
+health.active = { path = "/healthz", interval = "2s" }
+
+# The third origin takes twice the share.
+[[sites.routes]]
+name = "web"
+[sites.routes.proxy]
+to = [
+  "http://10.0.1.21:8080",
+  "http://10.0.1.22:8080",
+  { url = "http://10.0.1.23:8080", weight = 2 },
+]
+retries = 2
+health.active = { path = "/healthz", interval = "2s" }
+
+[[sites.errors]]
+status = [502, 503, 504]
+routes = [{ headers.Cache-Control = "no-store" }, { respond.body = "Back in a minute.\n" }]

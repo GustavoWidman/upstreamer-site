@@ -1,0 +1,38 @@
+version = 1
+trustedProxies = { from = ["cloudflare"], header = "CF-Connecting-IP" }
+
+[[sites]]
+name = "api"
+hosts = ["api.example.com"]
+tls = { cert = "/etc/ssl/api.pem", key = "/etc/ssl/api.key" }
+
+[[sites.routes]]
+name = "login"
+when = { path = "/v1/login", method = "POST" }
+limit = { rate = "5/m", burst = 5 }
+
+[[sites.routes]]
+name = "v1"
+when.path = "/v1/*"
+routes = [
+  { limit = { rate = "20/s", burst = 40, key = "{header.X-Api-Key}" } },
+  { stripPrefix = "/v1" },
+  { requestHeaders.X-Edge = "upstreamer" },
+  { proxy.to = ["http://10.0.2.1:9000", "http://10.0.2.2:9000"] },
+]
+
+[[sites.routes]]
+error = 404
+
+[[sites.errors]]
+status = [429]
+routes = [
+  { headers.Content-Type = "application/json" },
+  { respond.body = '{{"error":"rate_limited","retry_after":{err.retry_after}}}' },
+]
+
+[[sites]]
+name = "metrics"
+hosts = ["*"]
+listen = ["127.0.0.1:9180"]
+routes = [{ when.path = "/metrics", metrics = {} }]

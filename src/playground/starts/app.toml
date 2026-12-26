@@ -1,0 +1,8 @@
+version = 1
+acme.stateDirectory = "/var/lib/upstreamer"
+
+[[sites]]
+name = "app"
+hosts = ["app.example.com"]
+tls.acme.email = "ops@example.com"
+routes = [{ proxy = "http://127.0.0.1:3000" }]
