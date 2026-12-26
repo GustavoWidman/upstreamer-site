@@ -4,6 +4,8 @@ const SLOTS = 8;
 
 export class Meter {
   total = 0;
+  /** When the last event was. */
+  last = -Infinity;
   private readonly counts = Array.from({ length: SLOTS }, () => 0);
   private slot = 0;
 
@@ -22,6 +24,7 @@ export class Meter {
     this.turn(now);
     this.counts[this.slot % SLOTS]! += 1;
     this.total += 1;
+    this.last = now;
   }
 
   rate(now: number): number {

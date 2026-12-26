@@ -1,5 +1,6 @@
 /** What the page says about a config and a request, in few words made from the engine's facts. */
 import type { Because, Listener, Matcher, Outcome, Site, StepEvent } from "./engine-types";
+import { kindOf } from "./kinds";
 import type { Row } from "./model";
 
 const PLACES: Partial<Record<Matcher["test"], (name: string) => string>> = {
@@ -63,27 +64,6 @@ export function reason({ because }: StepEvent): string {
   return [...new Set(deciding(because).map(gotText))].join(", ");
 }
 
-/** What a step that ran did, where its label does not say it already. */
-export function deed({ did }: StepEvent): string {
-  switch (did?.kind) {
-    case "rewrite":
-      return did.from === did.to ? "" : `${did.from} → ${did.to}`;
-    case "tryFiles":
-      return did.found === null ? "none of them is there" : `→ ${did.to}`;
-    case "set":
-      return Object.entries(did.vars)
-        .map(([name, value]) => `${name} = ${value || "nothing"}`)
-        .join(", ");
-    case "limit":
-      if (did.key === "") return "no key, not counted";
-      return did.key === null ? "takes a token" : `takes a token of ${did.key}`;
-    case "answer":
-      return did.location ? `→ ${did.location}` : "";
-    default:
-      return "";
-  }
-}
-
 /** The names of the site's addresses: `:443 https, http/3`. */
 export function listenerText(site: Site, listeners: Listener[]): string {
   const kinds = { http: "http", https: "https", quic: "http/3" };
@@ -96,13 +76,18 @@ export function listenerText(site: Site, listeners: Listener[]): string {
   return [...ports].map(([port, names]) => `:${port} ${[...names].join(", ")}`).join("  ");
 }
 
-/** The name of a row's part: what it does, and to what. */
-export function rowText({ step }: Row): { kind: string; label: string } {
+/** What a step does, and to what. */
+export function rowText({ step }: Row): { name: string; label: string } {
   const { kind, label } = step.action;
-  const names: Partial<Record<typeof kind, string>> = { acmeChallenge: "acme" };
-  // The key is said by the bucket itself once a request takes from it.
-  const short = kind === "limit" ? label.replace(/, by \{remote_net\}$/, "") : label;
-  return { kind: names[kind] ?? kind, label: kind === "metrics" ? "" : short };
+  const { name = kind, label: shorten } = kindOf(kind);
+  return { name, label: shorten ? shorten(label) : label };
+}
+
+/** What a step says about a request that came to it: why it ran or did not, and what it did. */
+export function eventText(event: StepEvent, { step }: Row): string {
+  const { did } = event;
+  const deed = did ? kindOf(step.action.kind).deed?.(did) : "";
+  return [reason(event), deed].filter(Boolean).join(" · ");
 }
 
 const REASONS: Record<number, string> = {

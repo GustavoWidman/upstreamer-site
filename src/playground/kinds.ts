@@ -1,0 +1,104 @@
+/**
+ * Every kind of step the page knows: one row for each, with its solid, its words, its page of the
+ * docs and what it does to a request beside letting it on. A kind that has no row here is drawn as
+ * a plain ring, and told in the engine's words.
+ */
+import type { ActionKind, Did, Limit } from "./engine-types";
+import { type Page, PAGES } from "./pages";
+import {
+  collar,
+  dial,
+  files,
+  frame,
+  gear,
+  limit,
+  outlet,
+  plain,
+  plate,
+  press,
+  seal,
+  type Shape,
+  turnedAway,
+} from "./solids";
+
+/** What may stop a request at a step that let the one before it on. */
+export interface Gate {
+  status: number;
+  /** The bucket it takes a token from. */
+  bucket: { limit: string; key: string };
+}
+
+export interface Kind {
+  shape: Shape;
+  page: Page;
+  /** Its name on the page, where that is not the engine's name for it. */
+  name?: string;
+  /** Its label, from the engine's. */
+  label?(label: string): string;
+  /** What it did to a request, where its label does not say that already. */
+  deed?(did: Did): string;
+  gate?(did: Did, limit: Limit | undefined): Gate | undefined;
+}
+
+const sent = (did: Did): string => ("location" in did && did.location ? `→ ${did.location}` : "");
+
+const rewritten = (did: Did): string => {
+  if (did.kind === "tryFiles" && did.found === null) return "none of them is there";
+  return "to" in did && did.from !== did.to ? `→ ${did.to}` : "";
+};
+
+const KINDS: Record<ActionKind, Kind> = {
+  set: {
+    shape: collar,
+    page: PAGES.routes,
+    deed(did) {
+      if (did.kind !== "set") return "";
+      const vars = Object.entries(did.vars);
+      return vars.map(([name, value]) => `${name} = ${value || "nothing"}`).join(", ");
+    },
+  },
+  headers: { shape: collar, page: PAGES.proxy },
+  requestHeaders: { shape: collar, page: PAGES.proxy, name: "request headers" },
+  rewrite: { shape: gear, page: PAGES.routes, deed: rewritten },
+  stripPrefix: { shape: gear, page: PAGES.routes, name: "strip prefix", deed: rewritten },
+  tryFiles: { shape: gear, page: PAGES.files, name: "try files", deed: rewritten },
+  encode: { shape: press, page: PAGES.files },
+  limit: {
+    shape: limit,
+    page: PAGES.limits,
+    // The key is said by the bucket itself, once a request takes from it.
+    label: (label) => label.replace(/, by \{remote_net\}$/, ""),
+    deed(did) {
+      if (did.kind !== "limit") return "";
+      if (did.key === "") return "no key, not counted";
+      return did.key === null ? "takes a token" : `takes a token of ${did.key}`;
+    },
+    gate(did, written) {
+      // A key that expands to nothing is no key, and such a request is not counted.
+      if (did.kind !== "limit" || !written || did.key === "") return undefined;
+      return { status: 429, bucket: { limit: written.id, key: did.key ?? "" } };
+    },
+  },
+  routes: { shape: frame, page: PAGES.routes },
+  firstOf: { shape: frame, page: PAGES.routes, name: "first of" },
+  include: { shape: frame, page: PAGES.config },
+  proxy: { shape: outlet, page: PAGES.proxy },
+  files: { shape: files, page: PAGES.files },
+  respond: { shape: plate, page: PAGES.routes },
+  redirect: { shape: turnedAway, page: PAGES.routes, deed: sent },
+  error: { shape: seal, page: PAGES.errors },
+  metrics: { shape: dial, page: PAGES.observe, label: () => "" },
+  acmeChallenge: { shape: plate, page: PAGES.https, name: "acme" },
+};
+
+/** Says the plain facts of something the page has no words for. */
+const facts = (did: Did): string =>
+  Object.entries(did)
+    .filter(([name, value]) => name !== "kind" && value !== null && typeof value !== "object")
+    .map(([name, value]) => `${name} ${value}`)
+    .join(", ");
+
+const UNKNOWN: Kind = { shape: plain, page: PAGES.config, deed: facts };
+
+export const kindOf = (kind: string): Kind =>
+  Object.hasOwn(KINDS, kind) ? KINDS[kind as ActionKind] : UNKNOWN;

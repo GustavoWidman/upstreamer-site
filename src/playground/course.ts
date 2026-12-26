@@ -14,6 +14,8 @@ import type {
   TraceRequest,
 } from "./engine-types";
 
+import { kindOf } from "./kinds";
+
 /** The part of the engine that follows requests. */
 export interface Tracer {
   trace(text: string, format: Format, request: TraceRequest, includes?: Includes): Trace;
@@ -34,7 +36,7 @@ export interface Answer {
 
 export interface Pass {
   step: string;
-  /** The bucket a `limit` step takes a token from. Absent when the request has no key for it. */
+  /** The bucket it takes a token from, where the step has one and the request a key for it. */
   bucket?: { limit: string; key: string };
 }
 
@@ -63,7 +65,7 @@ export interface Course {
   site: string;
   /** The steps that run, in order, without the one that ends the course. */
   passes: Pass[];
-  /** By `limit` step: what a client over the limit gets. */
+  /** By step with a bucket: what a client gets when there is no token for it. */
   refused: Record<string, Answer>;
   end: End;
   /** Whether a failed attempt may be made again: the method is idempotent. */
@@ -162,12 +164,16 @@ export class Courses {
     const refused: Course["refused"] = {};
     const passes = ran(trace.events).map((event): Pass => {
       const { step, did } = event;
-      if (did?.kind !== "limit") return { step };
-      refused[step] = this.whenFailing(step, 429, request);
-      const limit = this.limits.find((one) => one.step === step);
-      // A key that expands to nothing is no key, and such a request is not counted.
-      if (!limit || did.key === "") return { step };
-      return { step, bucket: { limit: limit.id, key: did.key ?? "" } };
+      const { gate } = kindOf(this.steps.get(step)?.action.kind ?? "");
+      const stop =
+        did &&
+        gate?.(
+          did,
+          this.limits.find((one) => one.step === step),
+        );
+      if (!stop) return { step };
+      refused[step] = this.whenFailing(step, stop.status, request);
+      return { step, bucket: stop.bucket };
     });
     const { outcome } = trace;
     const course = {

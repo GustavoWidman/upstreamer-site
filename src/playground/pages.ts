@@ -1,0 +1,21 @@
+/** The pages of the docs that the playground leads to. */
+export interface Page {
+  title: string;
+  href: string;
+}
+
+const page = (title: string, slug: string): Page => ({ title, href: `/docs/${slug}` });
+
+export const PAGES = {
+  routes: page("routes", "routes"),
+  proxy: page("proxy", "proxy"),
+  https: page("https", "https"),
+  files: page("static files", "static-files"),
+  balance: page("load balancing", "load-balancing"),
+  limits: page("rate limits", "rate-limits"),
+  errors: page("errors", "errors"),
+  cdn: page("behind a cdn", "behind-a-cdn"),
+  kubernetes: page("kubernetes", "kubernetes"),
+  observe: page("observe", "observe"),
+  config: page("every key", "config"),
+};

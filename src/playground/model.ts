@@ -3,6 +3,7 @@
  * in the order a request comes to them. A step keeps its key while the file around it changes, so
  * its row, its part of the machine and the requests on it stay the same ones.
  */
+import type { Answer, Course } from "./course";
 import type { ConfigMap, Diagnostic, ErrorRoute, Report, Site, Step } from "./engine-types";
 
 /** One step of a site, as one row. */
@@ -44,6 +45,8 @@ export interface Running {
   sites: SiteView[];
   /** Rows by the id of their step, in this version. */
   rows: ReadonlyMap<string, Row>;
+  /** URLs of origins by the engine's name for them, in this version. */
+  urls: ReadonlyMap<string, string>;
 }
 
 /** Pods are only known to the running program. The page draws this many. */
@@ -51,18 +54,24 @@ const PODS = 3;
 
 const nameOf = (url: string): string => url.replace(/^https?:\/\//, "");
 
-/** Gives the pools whose members are found at run time some members to draw. */
-function withPods(map: ConfigMap): ConfigMap {
-  if (map.pools.every((pool) => !pool.source)) return map;
-  const origins = [...map.origins];
+/**
+ * The map with each origin named by its URL, which is what makes it the same origin in another
+ * version of the config, and with members to draw for the pools that find theirs at run time.
+ */
+function readied(map: ConfigMap): ConfigMap {
+  const urls = new Map(map.origins.map((origin) => [origin.id, origin.url]));
+  const origins = map.origins.map((origin) => ({ ...origin, id: origin.url }));
   const pools = map.pools.map((pool) => {
     const { source } = pool;
-    if (!source) return pool;
+    if (!source) {
+      const members = pool.members.map((one) => ({ ...one, origin: urls.get(one.origin)! }));
+      return { ...pool, members };
+    }
     const members = Array.from({ length: PODS }, (_, n) => {
-      const id = `${pool.id}/pod/${n + 1}`;
+      const id = `${source.label}#${n + 1}`;
       origins.push({
         id,
-        url: `${source.label}#${n + 1}`,
+        url: id,
         host: `pod ${n + 1}`,
         port: 0,
         tls: null,
@@ -78,11 +87,15 @@ function withPods(map: ConfigMap): ConfigMap {
   return { ...map, origins, pools };
 }
 
-function wheelsOf(step: Step, map: ConfigMap): Omit<Wheel, "key">[] {
+function wheelsOf(
+  step: Step,
+  map: ConfigMap,
+  urls: ReadonlyMap<string, string>,
+): Omit<Wheel, "key">[] {
   const { pool: poolId, origin: originId } = step.action;
   const members =
     map.pools.find((pool) => pool.id === poolId)?.members ??
-    (originId ? [{ origin: originId, weight: 1 }] : []);
+    (originId ? [{ origin: urls.get(originId)!, weight: 1 }] : []);
   return members.flatMap(({ origin, weight }) => {
     const facts = map.origins.find((one) => one.id === origin);
     if (!facts) return [];
@@ -135,7 +148,8 @@ export function running(
   text: string,
   previous?: Running,
 ): Running {
-  const map = withPods(report.map);
+  const map = readied(report.map);
+  const urls = new Map(report.map.origins.map((origin) => [origin.id, origin.url]));
   const rows = new Map<string, Row>();
   const sites = map.sites
     .filter((site) => !site.derived)
@@ -144,7 +158,7 @@ export function running(
       const add = (steps: Step[], depth: number, error: ErrorRoute | null): void => {
         steps.forEach((step, n) => {
           const opens = error !== null && depth === 0 && n === 0;
-          const wheels = wheelsOf(step, map).map((wheel) => ({ ...wheel, key: "" }));
+          const wheels = wheelsOf(step, map, urls).map((wheel) => ({ ...wheel, key: "" }));
           list.push({ key: "", step, depth, error, opens, wheels });
           add(step.steps, depth + 1, error);
         });
@@ -165,7 +179,36 @@ export function running(
     });
   const version = (previous?.version ?? 0) + 1;
   const { summary, warnings } = report;
-  return { version, text, summary, warnings, map, sites, rows };
+  return { version, text, summary, warnings, map, sites, rows, urls };
+}
+
+/** A course with the names of this page: keys of rows for steps, URLs for origins. */
+export function onRows({ rows, urls, map }: Running, course: Course): Course {
+  const key = (step: string): string => rows.get(step)?.key ?? step;
+  const url = (origin: string): string => urls.get(origin) ?? origin;
+  const answer = ({ status, passes }: Answer): Answer => ({ status, passes: passes.map(key) });
+  const { end } = course;
+  return {
+    ...course,
+    passes: course.passes.map((pass) => ({ ...pass, step: key(pass.step) })),
+    refused: Object.fromEntries(
+      Object.entries(course.refused).map(([step, refusal]) => [key(step), answer(refusal)]),
+    ),
+    end:
+      end.kind === "answer"
+        ? { ...end, answer: answer(end.answer) }
+        : {
+            ...end,
+            step: key(end.step),
+            origin: end.origin && url(end.origin),
+            // Which pod a key goes to is only known where the pods are.
+            preferred: map.pools.find((pool) => pool.id === end.pool)?.source
+              ? []
+              : end.preferred.map(url),
+            unreachable: answer(end.unreachable),
+            nobody: answer(end.nobody),
+          },
+  };
 }
 
 /**
