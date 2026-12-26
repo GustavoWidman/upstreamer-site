@@ -1155,8 +1155,12 @@ uninstall() {
     fi
     remove "$unit.new"
   elif [ -n "$program" ] && systemctl show -p ExecStart upstreamer 2>/dev/null | grep -qF "path=$program "; then
-    say "note: a service that the installer did not make runs $program."
-    say "remove it too: sudo systemctl disable --now upstreamer"
+    file=$(systemctl show -p FragmentPath upstreamer)
+    printf '\n  %s\n  %s\n\n    %s\n    %s\n\n' \
+      "a service that the installer did not make runs $program, so it was left." \
+      "remove the service first, then run this again:" \
+      "sudo systemctl disable --now upstreamer" "sudo rm ${file#FragmentPath=}" >&2
+    exit 1
   fi
   if [ -n "$program" ]; then
     remove "$program" "${program%/*}/.upstreamer.new" "${program%/*}/.upstreamer.old"

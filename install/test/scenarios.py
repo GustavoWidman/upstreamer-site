@@ -403,7 +403,7 @@ def sudo_is_asked_for_when_it_is_needed(box):
     box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
     # and without a password there is nothing to ask
     box.sh("echo 'visitor ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/visitor", root=True)
-    box.install().ok("sudo -n install", "installed in /usr/local/bin")
+    box.install().ok("sudo install", "installed in /usr/local/bin")
     box.sh("sh /usr/local/share/upstreamer-installer/uninstall.sh")
     box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
 
@@ -485,6 +485,39 @@ systemd-run --unit=other nginx run --config /tmp/taken.toml; sleep 1""")
     if box.sh("command -v ss || true"):
         said.ok("port 80 is taken by nginx")
     said.ok("curl http://localhost:8080")
+
+
+@service
+def takes_over_what_the_readme_installed(box):
+    # its steps by hand: the program, a config and a unit
+    box.sh(f"""cd /tmp; curl -fsSo upstreamer {box.host}/ok/releases/download/v0.13.0/upstreamer-x86_64-linux
+install -m 755 upstreamer /usr/local/bin/upstreamer; mkdir /etc/upstreamer
+cat >{CONFIG} <<'C'
+version = 1
+[[sites]]
+name = "app"
+hosts = ["*"]
+routes = [{{ respond.body = "mine" }}]
+C
+cat >{UNIT} <<'C'
+[Service]
+Type=notify-reload
+ExecStart=/usr/local/bin/upstreamer run --config {CONFIG} --reload-socket %t/upstreamer/reload
+ExecReload=/usr/local/bin/upstreamer reload --reload-socket %t/upstreamer/reload
+RuntimeDirectory=upstreamer
+C
+systemctl daemon-reload; systemctl start upstreamer; sleep 1""")
+    box.install("uninstall").fails("this script did not install /usr/local/bin/upstreamer", f"sudo rm {UNIT}")
+    with Visitors(box):
+        box.install().ok("upstreamer 0.13.0 is in", "handed its sockets to 0.13.1")
+    if running(box) != "0.13.1":
+        raise Failed("the service still runs the old program")
+    box.install("uninstall").fails("a service that the installer did not make", f"sudo rm {UNIT}")
+    box.has("/usr/local/bin/upstreamer", box.share, UNIT)
+    box.sh(f"systemctl disable --now upstreamer; rm {UNIT}; systemctl daemon-reload")
+    box.install("uninstall").ok("upstreamer is removed")
+    box.has(CONFIG)
+    box.lacks("/usr/local/bin/upstreamer", box.share)
 
 
 @service
