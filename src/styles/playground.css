@@ -175,6 +175,8 @@
   white-space: nowrap;
 }
 .verdict {
+  display: flex;
+  flex-direction: column;
   grid-row: 3;
   min-width: 0;
   max-height: 124px;
@@ -194,8 +196,10 @@
 .verdict .warning {
   color: var(--ink);
 }
+/* Above a message too long for a phone, which scrolls. */
 .verdict .help {
-  margin-top: 2px;
+  order: -1;
+  margin-bottom: 4px;
 }
 .verdict .help button {
   position: relative;
@@ -785,6 +789,10 @@
   }
   .verdict > p:only-child:not([class]) {
     white-space: normal;
+  }
+  .verdict .help {
+    order: 0;
+    margin: 2px 0 0;
   }
   .paper {
     font-size: 15px;
