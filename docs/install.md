@@ -26,7 +26,7 @@ It downloads the program from [the releases on GitHub](https://github.com/Gustav
 Options go after `sh -s --`. With `--yes` it asks nothing, in a terminal too:
 
 ```sh
-curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.13.1 --yes
+curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --version 0.15.0 --yes
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- uninstall --yes
 curl -fsSL https://upstreamer.r3dlust.com | sh -s -- --help
 ```

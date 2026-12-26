@@ -48,6 +48,7 @@ const rotor = (blade: () => Solid, count: number, piece: Piece & { gear?: number
   })),
 ];
 const thickWasher = (): Solid => made.washer(0.3);
+const throat = (): Solid => made.throat(0.7);
 
 const ASSEMBLIES = {
   bell: alone(made.bell, -0.55, 0.2),
@@ -56,6 +57,7 @@ const ASSEMBLIES = {
   volute: { yaw: -0.6, pitch: 0.2, upright: true, pieces: [{ make: made.volute, z: 1.56 }] },
   motor: alone(made.motor, -0.8, 0.3),
   limit: alone(made.limit, -0.5, 0.2),
+  throat: alone(throat, -0.8, 0.26),
   proxy: alone(made.proxy, -0.5, 0.2),
   manifold: alone(made.manifold, -0.5, 0.2),
   files: alone(made.files, -0.85, 0.3),

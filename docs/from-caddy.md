@@ -59,6 +59,7 @@ routes = [
 | `handle_path /api/*` | `stripPrefix` inside `routes` |
 | `redir https://… permanent` | `redirect = { to = "https://…", status = 301 }` |
 | `respond "ok" 200` | `respond = { body = "ok" }` |
+| `request_body { max_size 10MB }` | [`maxBody = "10MB"`](/docs/body-limits) |
 | `handle_errors` | [`errors`](/docs/errors) |
 | `trusted_proxies` | [`trustedProxies`](/docs/behind-a-cdn) |
 | `caddy validate` | `upstreamer check` |

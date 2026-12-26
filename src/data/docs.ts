@@ -10,6 +10,7 @@ export const DOCS = [
       "static-files",
       "load-balancing",
       "rate-limits",
+      "body-limits",
       "errors",
       "behind-a-cdn",
       "kubernetes",

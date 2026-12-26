@@ -11,6 +11,7 @@ export const PARTS: Record<string, PartName> = {
   "static-files": "files",
   "load-balancing": "manifold",
   "rate-limits": "limit",
+  "body-limits": "throat",
   errors: "relief",
   "behind-a-cdn": "bell",
   kubernetes: "wheel",

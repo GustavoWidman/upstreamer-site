@@ -288,6 +288,33 @@ export const limit = (): Solid =>
     around(block(0.54, 0.07, 0.2), 20, 0.55),
   );
 
+/** A pipe that narrows in the middle and widens again, `half` its length to each flange. */
+export const throat = (half: number): Solid =>
+  join(
+    lathe(
+      [
+        [0.74, half],
+        [0.94, half],
+        [0.94, half - 0.1],
+        [0.79, half - 0.1],
+        [0.56, half * 0.36],
+        [0.43, half * 0.12],
+        [0.43, -half * 0.12],
+        [0.56, -half * 0.36],
+        [0.79, 0.1 - half],
+        [0.94, 0.1 - half],
+        [0.94, -half],
+        [0.74, -half],
+        [0.5, -half * 0.36],
+        [0.36, 0],
+        [0.5, half * 0.36],
+        [0.74, half],
+      ],
+      { crease: 40 },
+    ),
+    bolts(12, 0.865, half, 0.05),
+  );
+
 /** A body on the shaft with a way out at each angle, measured from the top. */
 const outlets = (angles: number[]): Solid =>
   join(
