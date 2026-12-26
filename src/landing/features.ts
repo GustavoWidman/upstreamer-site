@@ -20,7 +20,7 @@ export const FEATURES: Feature[] = [
   { part: "housing", says: "certificates it gets and renews itself", href: "/docs/https" },
   {
     part: "check",
-    says: "forward auth: a login in front of any app",
+    says: "a login in front of any app, by forward auth or password",
     href: "/docs/forward-auth",
   },
   {
