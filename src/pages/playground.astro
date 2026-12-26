@@ -23,11 +23,11 @@ const lines = highlight(first, "toml");
     <section class="file" aria-label="config">
       <div class="tools">
         <label class="starts"><span>examples</span><select aria-label="start from an example"></select></label>
-        <div class="files" hidden></div>
         <a class="guide" href="/docs/config">docs: every key</a>
         <button type="button" class="copy">copy</button>
         <button type="button" class="share">share</button>
       </div>
+      <div class="files" hidden></div>
       <div class="paper code">
         <pre aria-hidden="true">{lines.map((tokens) => <div>{tokens.length === 0 || tokens.every((t) => t.text === "") ? <br /> : tokens.map(({ text, tone }) => tone ? <span class={tone}>{text}</span> : text)}</div>)}</pre>
         <textarea aria-label="config" aria-describedby="leave" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" wrap="soft">{first}</textarea>
@@ -58,6 +58,7 @@ const lines = highlight(first, "toml");
         <input class="slider" type="range" min="0" max="100" value="26" aria-label="requests a second" />
         <div class="paths" data-for="traffic" role="group" aria-label="what they ask for"></div>
         <ul class="counts" role="list" aria-label="answers"></ul>
+        <p class="note">simulated: one worker, made-up origins</p>
       </div>
       <div class="panel request">
         <div class="write">

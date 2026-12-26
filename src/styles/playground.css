@@ -89,11 +89,11 @@
 .file {
   grid-area: panel;
   display: grid;
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
   min-height: 0;
 }
 .tools {
-  grid-row: 3;
+  grid-row: 4;
   display: flex;
   align-items: center;
   gap: 20px;
@@ -129,12 +129,21 @@
 }
 .files {
   display: flex;
-  gap: 16px;
+  gap: 20px;
+  overflow-x: auto;
+  padding: 0 var(--side);
+  scrollbar-width: none;
+}
+.files button {
+  min-height: 40px;
+  font: 500 14px/1 var(--mono);
+  white-space: nowrap;
 }
 [aria-pressed="false"] {
   color: var(--dim);
 }
 .paper {
+  grid-row: 2;
   counter-reset: line;
 }
 .paper pre > div {
@@ -166,7 +175,11 @@
   white-space: nowrap;
 }
 .verdict {
+  grid-row: 3;
   min-width: 0;
+  max-height: 124px;
+  overflow: hidden auto;
+  scrollbar-width: none;
   padding: 10px var(--side);
   border-top: 1px solid var(--edge);
   color: var(--dim);
@@ -175,9 +188,11 @@
 .verdict button {
   font: inherit;
 }
-.verdict .error,
-.verdict .warning {
+.verdict .error {
   color: var(--hot);
+}
+.verdict .warning {
+  color: var(--ink);
 }
 .verdict .help {
   margin-top: 2px;
@@ -228,7 +243,7 @@
   inset: 0;
   max-height: 4000px;
 }
-ol.rows {
+.play .rows {
   --part: 112px;
   position: relative;
   display: flex;
@@ -311,7 +326,7 @@ ol.rows {
   padding-top: 14px;
   color: var(--hot);
 }
-.wheels {
+.play .wheels {
   grid-column: 2 / -1;
   display: flex;
   flex-wrap: wrap;
@@ -333,13 +348,13 @@ ol.rows {
   height: var(--disc);
   margin-bottom: 4px;
 }
-.wheels {
+.play .wheels {
   --disc: 68px;
 }
-.wheels[data-size="1"] {
+.play .wheels[data-size="1"] {
   --disc: 52px;
 }
-.wheels[data-size="2"] {
+.play .wheels[data-size="2"] {
   --disc: 38px;
 }
 /* One alone has room for its whole name. */
@@ -379,6 +394,38 @@ ol.rows {
   }
   .paths button:hover {
     background: var(--edge);
+  }
+}
+
+/* Where the machine cannot be drawn: a line with a ring for each step, and one for each origin. */
+[data-machine="off"] + .rows .part {
+  position: relative;
+  background: linear-gradient(var(--edge), var(--edge)) 50% / 2px 100% no-repeat;
+}
+[data-machine="off"] + .rows .part::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 26px;
+  height: 26px;
+  translate: -50% -50%;
+}
+[data-machine="off"] + .rows .part::before,
+[data-machine="off"] + .rows .disc {
+  border: 5px solid var(--dim);
+  border-radius: 50%;
+  background: var(--ground);
+}
+[data-machine="off"] + .rows .row[data-standing="ran"] .part::before {
+  border-color: var(--hot);
+}
+[data-machine="off"] + .rows .wheel:not([data-state="up"]) .disc {
+  border-color: var(--edge);
+}
+@media (max-width: 899px) {
+  .row:has(.wheels) .part {
+    grid-row: 1 / span 2;
   }
 }
 
@@ -506,7 +553,7 @@ ol.rows {
 .paths .on {
   background: var(--edge);
 }
-ul.counts {
+.play .counts {
   margin-top: 12px;
 }
 .counts li {
@@ -524,6 +571,12 @@ ul.counts {
 }
 .counts .bad b {
   color: var(--hot);
+}
+
+.note {
+  margin-top: 12px;
+  color: var(--dim);
+  font-size: 14px;
 }
 
 /* A request as it is written, and what came back. */
@@ -645,7 +698,7 @@ ul.counts {
   background: var(--ground);
   grid-template-rows: minmax(0, 34fr) 0 minmax(0, 66fr);
 }
-.typing .wheels.wheels {
+.typing .play .wheels.wheels {
   --disc: 40px;
 }
 .typing .paper {
@@ -653,6 +706,23 @@ ul.counts {
 }
 .typing .play :is(.tabs, .tools, .sites, .from) {
   display: none;
+}
+
+/* A tablet has room for larger parts. */
+@media (min-width: 600px) and (max-width: 899px) and (min-height: 501px) {
+  .play .rows {
+    --part: 170px;
+  }
+  .play .wheels {
+    --disc: 88px;
+  }
+  .row {
+    column-gap: 20px;
+    min-height: 88px;
+  }
+  .wheel button {
+    width: 104px;
+  }
 }
 
 /* A phone on its side: the machine beside the text. */
@@ -678,10 +748,14 @@ ul.counts {
     column-gap: 48px;
   }
   .play .file {
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .files {
+    grid-row: 2;
+    padding: 0;
   }
   .paper {
-    grid-row: 2;
+    grid-row: 3;
   }
   .tools {
     grid-row: 1;
@@ -689,7 +763,8 @@ ul.counts {
     border: 0;
   }
   .verdict {
-    grid-row: 3;
+    grid-row: 4;
+    max-height: 240px;
     min-height: 74px;
     padding: 14px 0 12px;
     border: 0;
@@ -732,8 +807,8 @@ ul.counts {
   .panel > * {
     grid-column: 1;
   }
-  .panel > .counts,
-  .panel > .answer {
+  .play .panel > .counts,
+  .play .panel > .answer {
     grid-column: 2;
     grid-row: 1 / -1;
     /* As high as what is beside it, and no higher. */
@@ -744,6 +819,13 @@ ul.counts {
     scrollbar-width: thin;
     scrollbar-color: var(--edge) transparent;
   }
+  .play .panel > .note {
+    grid-column: 2;
+    grid-row: 3;
+    align-self: end;
+    margin: 0;
+    background: var(--ground);
+  }
   .answer .status {
     margin-top: 0;
   }
@@ -753,7 +835,7 @@ ul.counts {
   .sites {
     padding: 0;
   }
-  ol.rows {
+  .play .rows {
     --part: 200px;
     padding: 18px 0 14px;
   }
@@ -779,17 +861,17 @@ ul.counts {
   .row:has(.wheels) > .live {
     display: none;
   }
-  .wheels {
+  .play .wheels {
     --disc: 90px;
     grid-column: 3;
     justify-content: end;
     max-width: 440px;
   }
-  .wheels[data-size="1"] {
+  .play .wheels[data-size="1"] {
     --disc: 64px;
     max-width: 380px;
   }
-  .wheels[data-size="2"] {
+  .play .wheels[data-size="2"] {
     --disc: 44px;
     max-width: 340px;
   }
