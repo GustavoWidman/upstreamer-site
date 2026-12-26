@@ -6,17 +6,20 @@ mod support;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
-use support::live::{Answer, Program, Seen, free_port, headers, origin, plain, secure};
+use support::live::{
+    Answer, Program, Seen, Told, auth_server, free_port, headers, origin, plain, secure,
+};
 use support::scenes::{PORTS, Request, Scene, scenes};
 use support::{Dir, all};
 use upstreamer_playground::{inspect, trace};
 
 fn plays(scene: &Scene) -> Result<(), String> {
     let dir = Dir::new();
-    let seen = Seen::default();
+    let (seen, told) = (Seen::default(), Told::default());
     let port = |name: &str| match name {
         "one" | "two" | "three" => origin(&seen, false),
         "quiet" => origin(&seen, true),
+        "auth" | "keys" => auth_server(&seen, &told),
         _ => free_port(),
     };
     let ports: BTreeMap<&str, u16> = PORTS.map(|name| (name, port(name))).into();
@@ -64,27 +67,54 @@ fn plays(scene: &Scene) -> Result<(), String> {
             .iter()
             .map(|(name, value)| (*name, here(value)))
             .collect();
+        let url_of = |name: &str| format!("http://127.0.0.1:{}", ports[name]);
+        let auth: BTreeMap<String, u16> = request
+            .auth
+            .iter()
+            .map(|(name, status)| (url_of(name), *status))
+            .collect();
         let traced = trace(
             &text,
             "json",
             &json!({
                 "method": request.method, "url": url, "protocol": request.protocol,
                 "headers": headers, "client": "127.0.0.1", "files": files,
-                "down": [format!("http://127.0.0.1:{}", ports["dead"])],
+                "down": [url_of("dead")], "auth": auth,
             }),
             &BTreeMap::new(),
             SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() as i64,
         );
+        let map = &report["map"];
+        for check in checks(&traced) {
+            let site = traced["site"]["name"].as_str().unwrap();
+            let route = name_at(map, check["step"].as_str().unwrap());
+            let result = check["did"]["result"].as_str().unwrap();
+            let series = format!(
+                "upstreamer_auth_checks_total{{site=\"{site}\",route=\"{route}\",result=\"{result}\"}}"
+            );
+            *answered.entry(series).or_default() += 1;
+            let answer = &check["did"]["answer"];
+            if let Some(status) = answer["status"].as_u64() {
+                told.answer(asked(map, check), status as u16, pairs(&answer["headers"]));
+            }
+        }
         seen.take();
         let answer = send(request, &url, &headers);
         let mut wrong = Vec::new();
         let quiet = ports["quiet"];
-        compare(&traced, answer.as_ref(), &seen.take(), quiet, &mut wrong);
+        compare(
+            map,
+            &traced,
+            answer.as_ref(),
+            &seen.take(),
+            quiet,
+            &mut wrong,
+        );
         cached(&traced, answer.as_ref(), &mut wrong);
         for outcome in [&traced["outcome"], &traced["error"]["outcome"]] {
             if let Some(result) = outcome["cache"]["result"].as_str() {
                 let site = traced["site"]["name"].as_str().unwrap();
-                let route = name_at(&report["map"], outcome["step"].as_str().unwrap());
+                let route = name_at(map, outcome["step"].as_str().unwrap());
                 let series = format!(
                     "upstreamer_cache_requests_total{{site=\"{site}\",route=\"{route}\",result=\"{result}\"}}"
                 );
@@ -93,7 +123,7 @@ fn plays(scene: &Scene) -> Result<(), String> {
         }
         if let (Some(answer), Some(site)) = (&answer, traced["site"]["name"].as_str()) {
             let class = answer.status / 100;
-            let series = match route(&report["map"], &traced) {
+            let series = match route(map, &traced) {
                 Some(route) => format!("site=\"{site}\",route=\"{route}\""),
                 None => "site=\"\",route=\"\"".to_owned(),
             };
@@ -143,7 +173,29 @@ fn send(request: &Request, url: &str, headers: &[(&str, String)]) -> Option<Answ
     plain(port.parse().unwrap(), &text)
 }
 
+/// The checks of auth steps that a trace foresees.
+fn checks(traced: &Value) -> impl Iterator<Item = &Value> {
+    let events = traced["events"].as_array().into_iter().flatten();
+    events.filter(|event| event["did"]["kind"] == "forwardAuth")
+}
+
+/// The port of the auth server that a check asks.
+fn asked(map: &Value, check: &Value) -> u16 {
+    let mut origins = map["origins"].as_array().unwrap().iter();
+    let server = origins.find(|origin| origin["id"] == check["did"]["origin"]);
+    server.unwrap()["port"].as_u64().unwrap() as u16
+}
+
+fn pairs(fields: &Value) -> Vec<(String, String)> {
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let fields = fields.as_array().unwrap().iter();
+    fields
+        .map(|pair| (text(&pair[0]).to_ascii_lowercase(), text(&pair[1])))
+        .collect()
+}
+
 fn compare(
+    map: &Value,
     traced: &Value,
     answer: Option<&Answer>,
     seen: &[(u16, String)],
@@ -171,8 +223,14 @@ fn compare(
         differ("status", &real, &status);
     }
 
-    // What the origins got: each attempt that reached one, of the main route and the error's.
-    let mut expected: Vec<(Option<u16>, String)> = Vec::new();
+    // What the auth servers and the origins got: each check that reached one, then each attempt that reached one, of the main route and the error's.
+    let mut expected: Vec<(Option<u16>, String)> = checks(traced)
+        .filter(|check| !check["did"]["answer"].is_null())
+        .map(|check| {
+            let raw = check["did"]["ask"]["raw"].as_str().unwrap();
+            (Some(asked(map, check)), raw.to_owned())
+        })
+        .collect();
     for outcome in [&traced["outcome"], &error["outcome"]] {
         let Some(raw) = outcome["upstream"]["raw"].as_str() else {
             continue;
@@ -195,8 +253,19 @@ fn compare(
     if !same {
         differ("upstream", &seen, &expected);
     }
+    // The fields a request is said to go on with are in it, as no scene rewrites one.
+    if let Some((_, head)) = seen.last().filter(|_| response["from"] == "origin") {
+        for check in checks(traced).filter(|check| check["did"]["result"] == "passed") {
+            for copy in check["did"]["copies"].as_array().unwrap() {
+                let (name, value) = (copy["name"].as_str().unwrap(), copy["value"].as_str());
+                if !value.is_some_and(|value| head.contains(&format!("\r\n{name}: {value}\r\n"))) {
+                    differ("copied", &head, copy);
+                }
+            }
+        }
+    }
 
-    let (Some(answer), Some(added)) = (answer, response["headers"].as_array()) else {
+    let Some(answer) = answer.filter(|_| response["headers"].is_array()) else {
         return;
     };
     if let Some(body) = last["body"].as_str()
@@ -206,11 +275,7 @@ fn compare(
     {
         differ("body", &answer.body, &body);
     }
-    let mut expected: Vec<(String, String)> = Vec::new();
-    for pair in added {
-        let text = |i: usize| pair[i].as_str().unwrap().to_owned();
-        expected.push((text(0).to_ascii_lowercase(), text(1)));
-    }
+    let mut expected = pairs(&response["headers"]);
     if response["from"] == "origin" {
         let quiet = last["url"]
             .as_str()
@@ -275,7 +340,8 @@ fn cached(traced: &Value, answer: Option<&Answer>, wrong: &mut Vec<String>) {
 fn route(map: &Value, traced: &Value) -> Option<String> {
     let last = traced["events"].as_array()?.last()?;
     let did = &last["did"];
-    if did["kind"] != "answer" && !(did["kind"] == "limit" && did.get("refused").is_some()) {
+    let refuses = did["kind"] == "limit" || did["kind"] == "forwardAuth";
+    if did["kind"] != "answer" && !(refuses && did.get("refused").is_some()) {
         return None;
     }
     Some(name_at(map, last["step"].as_str()?))
@@ -302,7 +368,7 @@ fn walk(steps: &Value, wanted: &str, name: &mut String) {
     }
 }
 
-/// The program's own counts of requests and of what its cache made of them, once it has counted
+/// The program's own counts of requests, of what its cache made of them and of checks, once it has counted
 /// as many as `answered` has. Its workers publish their counts within a second.
 fn counted(port: u16, answered: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
     let wanted: u64 = answered.values().sum();
@@ -315,6 +381,7 @@ fn counted(port: u16, answered: &BTreeMap<String, u64>) -> BTreeMap<String, u64>
             .filter(|line| {
                 line.starts_with("upstreamer_requests_total{")
                     || line.starts_with("upstreamer_cache_requests_total{")
+                    || line.starts_with("upstreamer_auth_checks_total{")
             })
             .filter_map(|line| line.rsplit_once(' '))
             .map(|(labels, count)| (labels.to_owned(), count.parse().unwrap()))

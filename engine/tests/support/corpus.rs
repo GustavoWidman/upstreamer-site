@@ -189,6 +189,13 @@ fn documents() -> Vec<(&'static str, Value)> {
     let kube = |source: Value| proxy(json!({ "to": { "kubernetes": source } }));
     let two = json!(["http://127.0.0.1:1", "http://127.0.0.1:2"]);
     let cached = |cache: Value| proxy(json!({ "to": "http://a:1", "cache": cache }));
+    let asked = |more: Value| {
+        let mut step = json!({ "to": "http://127.0.0.1:9/check" });
+        for (key, value) in more.as_object().unwrap() {
+            step[key] = value.clone();
+        }
+        site(json!([{ "name": "login", "forwardAuth": step }, { "proxy": "http://a:1" }]))
+    };
     let store = |settings: Value, cache: Value| {
         let mut config = cached(cache);
         config["cache"] = settings;
@@ -896,6 +903,112 @@ fn documents() -> Vec<(&'static str, Value)> {
                     "statusHeader": true,
                 }),
             ),
+        ),
+        // Auth servers.
+        (
+            "an auth server that is no URL",
+            asked(json!({ "to": "127.0.0.1:9/check" })),
+        ),
+        (
+            "an auth server without a host",
+            asked(json!({ "to": "http:///check" })),
+        ),
+        (
+            "an auth server with a user",
+            asked(json!({ "to": "http://u@h/check" })),
+        ),
+        (
+            "an auth server with a fragment",
+            asked(json!({ "to": "http://h/a#b" })),
+        ),
+        (
+            "an auth server with a broken escape",
+            asked(json!({ "to": "http://h/%zz" })),
+        ),
+        (
+            "an auth step without a server",
+            site(json!([{ "forwardAuth": {} }])),
+        ),
+        (
+            "an auth step that is a URL",
+            site(json!([{ "forwardAuth": "http://a:1" }])),
+        ),
+        (
+            "an unknown key of an auth step",
+            asked(json!({ "cache": "1m" })),
+        ),
+        (
+            "an unknown way to deny",
+            asked(json!({ "denied": "maybe" })),
+        ),
+        (
+            "an auth server over http whose certificate is not verified",
+            asked(json!({ "tlsSkipVerify": true })),
+        ),
+        (
+            "an auth step that does not wait",
+            asked(json!({ "timeout": "0s" })),
+        ),
+        ("a user that is no field", asked(json!({ "user": "a b" }))),
+        (
+            "an auth request without a host",
+            asked(json!({ "headers": { "host": false } })),
+        ),
+        (
+            "an auth request with a hop-by-hop field",
+            asked(json!({ "headers": { "Connection": "x" } })),
+        ),
+        (
+            "an auth request with an unknown placeholder",
+            asked(json!({ "headers": { "X-A": "{nope}" } })),
+        ),
+        (
+            "copied fields that are a word",
+            asked(json!({ "copyHeaders": "Remote-User" })),
+        ),
+        (
+            "copied fields that no step may write",
+            asked(json!({ "copyHeaders": [
+                "a b", "Cookie", "Host", "Content_Length", "Upgrade", "X_Real_IP",
+                "X-Forwarded-For", "R-U", "r_u",
+            ] })),
+        ),
+        (
+            "a map of copied fields with a mistake",
+            asked(json!({ "copyHeaders": { "X-A": "a b", "X-B": "X-C" } })),
+        ),
+        (
+            "an auth step in an error route",
+            json!({
+                "version": 1,
+                "sites": [{
+                    "name": "a", "hosts": ["a.example"], "routes": [],
+                    "errors": [{ "routes": [{ "forwardAuth": { "to": "http://a/" } }] }],
+                }],
+            }),
+        ),
+        (
+            "an auth server that is an origin with two idle timeouts",
+            site(json!([
+                { "forwardAuth": { "to": "http://a:1/check" } },
+                { "when": { "path": "/a" }, "proxy": "http://a:1" },
+                { "proxy": { "to": "http://a:1", "timeouts": { "idle": "5s" } } },
+            ])),
+        ),
+        ("an auth step that is right", asked(json!({}))),
+        (
+            "two auth steps with all their settings",
+            site(json!([
+                { "when": { "path": "/key/*" }, "forwardAuth": { "to": "https://keys.example" } },
+                { "name": "login", "forwardAuth": {
+                    "to": "https://auth.example/verify?rd=%2F",
+                    "copyHeaders": { "X-User": "Remote-User", "Authorization": "X-Token" },
+                    "user": "Remote-User", "timeout": "2s", "denied": "errors",
+                    "headers": { "X-Forwarded-Proto": "https", "Cookie": false },
+                    "tlsSkipVerify": true,
+                } },
+                { "proxy": "http://a:1" },
+            ])),
         ),
         // Several at once, and none.
         (

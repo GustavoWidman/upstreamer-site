@@ -1,6 +1,7 @@
 //! `upstreamer run` on loopback, the origins behind it and the clients in front of it.
 
 use super::{Dir, program};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -41,15 +42,56 @@ impl Seen {
     }
 }
 
+/// A status and header fields.
+type Reply = (u16, Vec<(String, String)>);
+
+/// What the auth servers of a test answer next, by port.
+#[derive(Clone, Default)]
+pub struct Told(Arc<Mutex<BTreeMap<u16, Reply>>>);
+
+impl Told {
+    pub fn answer(&self, port: u16, status: u16, fields: Vec<(String, String)>) {
+        self.0.lock().unwrap().insert(port, (status, fields));
+    }
+
+    fn head(&self, port: u16) -> String {
+        let told = self.0.lock().unwrap();
+        let (status, fields) = told.get(&port).expect("the engine foresaw the question");
+        let mut head = format!("HTTP/1.1 {status} Told\r\ncontent-length: 0\r\n");
+        for (name, value) in fields {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head + "\r\n"
+    }
+}
+
 /// Starts an origin that writes down each request head and answers 200. Its threads end with
 /// the test.
 pub fn origin(seen: &Seen, quiet: bool) -> u16 {
+    serve(seen, move |_, request| {
+        let mut answer = "HTTP/1.1 200 OK\r\ncontent-length: 3\r\n".to_owned();
+        for (name, value) in headers(quiet) {
+            answer.push_str(&format!("{name}: {value}\r\n"));
+        }
+        let bodiless = request.starts_with("HEAD ");
+        answer + if bodiless { "\r\n" } else { "\r\nok\n" }
+    })
+}
+
+/// Starts an auth server that writes down each question and answers what it was told to.
+pub fn auth_server(seen: &Seen, told: &Told) -> u16 {
+    let told = told.clone();
+    serve(seen, move |port, _| told.head(port))
+}
+
+/// Answers every request with what `answer` makes of the server's port and the request's head.
+fn serve(seen: &Seen, answer: impl Fn(u16, &str) -> String + Clone + Send + 'static) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("an origin's port");
     let port = listener.local_addr().unwrap().port();
     let seen = seen.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
-            let seen = seen.clone();
+            let (seen, answer) = (seen.clone(), answer.clone());
             std::thread::spawn(move || {
                 let mut stream = BufReader::new(stream);
                 while let Some(head) = read_head(&mut stream) {
@@ -58,13 +100,8 @@ pub fn origin(seen: &Seen, quiet: bool) -> u16 {
                     if stream.read_exact(&mut body).is_err() {
                         return;
                     }
-                    let bodiless = head.starts_with("HEAD ");
+                    let answer = answer(port, &head);
                     seen.0.lock().unwrap().push((port, head));
-                    let mut answer = "HTTP/1.1 200 OK\r\ncontent-length: 3\r\n".to_owned();
-                    for (name, value) in headers(quiet) {
-                        answer.push_str(&format!("{name}: {value}\r\n"));
-                    }
-                    answer.push_str(if bodiless { "\r\n" } else { "\r\nok\n" });
                     if stream.get_mut().write_all(answer.as_bytes()).is_err() {
                         return;
                     }

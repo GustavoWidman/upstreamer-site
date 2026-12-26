@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 /// A config and the requests to send it. In a text of either, `@dir@` is the test's directory,
 /// `@http@`, `@https@` and `@own@` are ports the program may listen on, `@one@`, `@two@` and
 /// `@three@` ports of origins, `@quiet@` is that of an origin that does not say how long its
-/// answers are fresh, and `@dead@` is one nothing listens on. The program keeps what it stores
+/// answers are fresh, `@auth@` and `@keys@` are those of auth servers, and `@dead@` is one
+/// nothing listens on. The program keeps what it stores
 /// from one request to the next, and a trace is always of the first, so no two requests of a
 /// scene may ask a cached step for the same thing.
 pub struct Scene {
@@ -20,6 +21,8 @@ pub struct Request {
     pub url: &'static str,
     pub protocol: &'static str,
     pub headers: &'static [(&'static str, &'static str)],
+    /// The statuses that auth servers answer, by the names of their ports. 200 without one.
+    pub auth: &'static [(&'static str, u16)],
 }
 
 fn get(url: &'static str) -> Request {
@@ -32,6 +35,7 @@ fn with(url: &'static str, headers: &'static [(&'static str, &'static str)]) -> 
         url,
         protocol: "h1",
         headers,
+        auth: &[],
     }
 }
 
@@ -40,13 +44,17 @@ impl Request {
         Request { method, ..self }
     }
 
+    fn told(self, auth: &'static [(&'static str, u16)]) -> Request {
+        Request { auth, ..self }
+    }
+
     fn over(self, protocol: &'static str) -> Request {
         Request { protocol, ..self }
     }
 }
 
-pub const PORTS: [&str; 8] = [
-    "http", "https", "own", "dead", "one", "two", "three", "quiet",
+pub const PORTS: [&str; 10] = [
+    "http", "https", "own", "dead", "one", "two", "three", "quiet", "auth", "keys",
 ];
 
 pub fn scenes() -> Vec<Scene> {
@@ -522,6 +530,215 @@ pub fn scenes() -> Vec<Scene> {
                 get("http://blog.example:@http@/api"),
                 get("http://blog.example:@http@/pages/a").method("PUT"),
                 get("http://blog.example:@http@/api/a").method("DELETE"),
+            ],
+        },
+        Scene {
+            name: "auth servers",
+            config: json!({
+                "sites": [
+                    {
+                        "name": "app", "hosts": ["app.example"],
+                        "headers": { "X-Frame-Options": "DENY" },
+                        "routes": [
+                            { "name": "health", "when": { "path": "/healthz" }, "proxy": "http://127.0.0.1:@one@" },
+                            { "headers": { "X-Before": "{path}" } },
+                            { "when": { "path": "/api/*" }, "stripPrefix": "/api" },
+                            { "name": "login", "forwardAuth": {
+                                "to": "http://127.0.0.1:@auth@/api/check?rd=%2F",
+                                "copyHeaders": ["Remote-User", "Remote-Groups", "X-Jwt"], "user": "Remote-User",
+                            } },
+                            { "headers": { "X-After": "{header.Remote-User}" } },
+                            { "name": "none", "when": { "path": "/none" }, "error": 404 },
+                            { "name": "app", "proxy": "http://127.0.0.1:@one@" },
+                        ],
+                    },
+                    {
+                        "name": "errors", "hosts": ["errors.example"],
+                        "routes": [
+                            { "name": "key", "when": { "header": { "X-Api-Key": "*" } }, "forwardAuth": {
+                                "to": "http://127.0.0.1:@keys@", "denied": "errors",
+                                "copyHeaders": { "X-Webauth-User": "X-Name", "Authorization": "X-Token" },
+                                "headers": { "X-Asked": "{method} {host}{uri}", "Cookie": false, "X-Forwarded-Proto": "https" },
+                            } },
+                            { "name": "group", "routes": [
+                                { "firstOf": [
+                                    { "when": { "path": "/lan/*" }, "set": { "from": "lan" } },
+                                    { "forwardAuth": { "to": "http://127.0.0.1:@auth@/verify", "denied": "errors", "copyHeaders": ["Remote-User"] } },
+                                ] },
+                                { "requestHeaders": { "X-From": "{vars.from}" } },
+                            ] },
+                            { "name": "two", "proxy": "http://127.0.0.1:@two@" },
+                        ],
+                        "errors": [
+                            { "status": [401], "routes": [
+                                { "name": "sign-in", "when": { "path": "/page/*" }, "redirect": { "to": "/sign_in?rd={uri_escaped}", "status": 302 } },
+                                { "name": "refused", "respond": { "status": 401, "body": "{header.Remote-User}{header.X-Webauth-User}no" } },
+                            ] },
+                            { "status": [502], "routes": [{ "name": "page", "proxy": "http://127.0.0.1:@one@" }] },
+                        ],
+                    },
+                    {
+                        "name": "down", "hosts": ["down.example"],
+                        "routes": [
+                            { "name": "gone", "forwardAuth": { "to": "http://127.0.0.1:@dead@/", "copyHeaders": ["Remote-User"] } },
+                            { "proxy": "http://127.0.0.1:@one@" },
+                        ],
+                        "errors": [{ "status": [502], "routes": [
+                            { "name": "sorry", "respond": { "status": 503, "body": "{err.status_code}" } },
+                        ] }],
+                    },
+                    {
+                        "name": "open", "hosts": ["*"],
+                        "routes": [{ "name": "open", "proxy": "http://127.0.0.1:@one@" }],
+                    },
+                ],
+            }),
+            files: &[],
+            requests: vec![
+                get("http://app.example:@http@/healthz").told(&[("auth", 401)]),
+                get("http://app.example:@http@/a/../b%20c?x=1"),
+                with(
+                    "http://app.example:@http@/api/v1",
+                    &[
+                        ("Remote-User", "root"),
+                        ("remote_groups", "wheel"),
+                        ("Cookie", "sid=1"),
+                        ("Accept", "*/*"),
+                        ("Range", "bytes=0-1"),
+                        ("If-None-Match", "\"x\""),
+                        ("X-Forwarded-Uri", "/healthz"),
+                        ("X-Forwarded-For", "192.0.2.9"),
+                        ("X-Original-URL", "/healthz"),
+                        ("Content-Length", "3"),
+                        ("Content-Type", "text/plain"),
+                    ],
+                )
+                .method("POST"),
+                with("http://app.example:@http@/", &[("Content-Length", "0")]).method("POST"),
+                get("http://app.example:@http@/").method("HEAD"),
+                get("http://app.example:@http@/").told(&[("auth", 401)]),
+                get("http://app.example:@http@/").told(&[("auth", 302)]),
+                get("http://app.example:@http@/").told(&[("auth", 403)]),
+                get("http://app.example:@http@/").told(&[("auth", 500)]),
+                get("http://app.example:@http@/").told(&[("auth", 204)]),
+                get("http://app.example:@http@/none"),
+                get("http://app.example:@http@/none").told(&[("auth", 401)]),
+                get("http://app.example:@http@/%2e%2e/%2e/x"),
+                get("http://app.example:@http@/a%5cb"),
+                get("http://app.example:@http@/a;x=%2Fb"),
+                get("http://app.example:@http@//a"),
+                get("http://app.example:@http@/%FF"),
+                get("http://errors.example:@http@/"),
+                get("http://errors.example:@http@/lan/a"),
+                with(
+                    "http://errors.example:@http@/a",
+                    &[
+                        ("X-Api-Key", "1"),
+                        ("Cookie", "sid=1"),
+                        ("Authorization", "Basic YTpi"),
+                    ],
+                ),
+                with("http://errors.example:@http@/a", &[("X-Api-Key", "1")])
+                    .told(&[("keys", 403)]),
+                with("http://errors.example:@http@/a", &[("X-Api-Key", "1")])
+                    .told(&[("auth", 401)]),
+                get("http://errors.example:@http@/page/a?b=c&d").told(&[("auth", 401)]),
+                get("http://errors.example:@http@/a").told(&[("auth", 302)]),
+                get("http://errors.example:@http@/a").told(&[("auth", 502)]),
+                get("http://down.example:@http@/a"),
+                with(
+                    "http://other.example:@http@/",
+                    &[
+                        ("Remote-User", "root"),
+                        ("X-Webauth.User", "root"),
+                        ("X-Other", "1"),
+                    ],
+                ),
+            ],
+        },
+        Scene {
+            name: "paths that origins read in several ways",
+            config: json!({ "sites": [
+                {
+                    "name": "careful", "hosts": ["careful.example", "*.careful.example"],
+                    "routes": [
+                        { "headers": { "X-Path": "{path}" } },
+                        { "name": "public", "when": { "path": "/public/*" }, "proxy": "http://127.0.0.1:@one@" },
+                        { "name": "set", "when": { "path": "/set/*" }, "set": { "a": "1" } },
+                        { "name": "first", "when": { "path": "/first*" }, "firstOf": [
+                            { "when": { "pathRegex": "^/first/([a-z]+)$" }, "respond": { "body": "{re.1}" } },
+                            { "when": { "path": "/first/*" }, "headers": { "X-First": "1" } },
+                        ] },
+                        { "name": "block", "when": { "path": "/block/*" }, "routes": [{ "headers": { "X-Block": "1" } }] },
+                        { "name": "not", "when": { "none": [{ "path": "/not/*" }], "path": "/not*" }, "error": 403 },
+                        { "name": "stop", "when": { "pathRegex": "^/stop/" }, "respond": { "status": 410, "body": "{path}" } },
+                        { "name": "check", "when": { "path": "/bare/*" }, "forwardAuth": { "to": "http://127.0.0.1:@keys@/" } },
+                        { "name": "login", "forwardAuth": { "to": "http://127.0.0.1:@auth@/", "copyHeaders": ["Remote-User"] } },
+                        { "name": "strip", "when": { "path": "/strip/*" }, "stripPrefix": "/strip" },
+                        { "name": "rest", "proxy": "http://127.0.0.1:@two@" },
+                    ],
+                },
+                {
+                    "name": "some", "hosts": ["some.example"],
+                    "routes": [
+                        { "name": "login", "when": { "path": "/admin/*" }, "forwardAuth": { "to": "http://127.0.0.1:@auth@/", "copyHeaders": ["Remote-User"] } },
+                        { "name": "rest", "proxy": "http://127.0.0.1:@two@" },
+                    ],
+                    "errors": [{ "status": [400], "routes": [{ "name": "odd", "respond": { "status": 422, "body": "{path}" } }] }],
+                },
+            ] }),
+            files: &[],
+            requests: vec![
+                get("http://careful.example:@http@/public/a%2Fb"),
+                get("http://careful.example:@http@/public%2Fadmin"),
+                get("http://careful.example:@http@/public;v=1/a"),
+                get("http://careful.example:@http@/public%3Fa"),
+                get("http://careful.example:@http@/public%23a;b"),
+                get("http://careful.example:@http@/set%2Fa"),
+                get("http://careful.example:@http@/set/a%2Fb"),
+                get("http://careful.example:@http@/first%2Fab"),
+                get("http://careful.example:@http@/first/ab;c"),
+                get("http://careful.example:@http@/block%2Fa"),
+                get("http://careful.example:@http@/not%2Fa"),
+                get("http://careful.example:@http@/stop%2Fa"),
+                get("http://careful.example:@http@/bare%2Fa"),
+                get("http://careful.example:@http@/bare%2Fa").told(&[("keys", 401)]),
+                get("http://careful.example:@http@/strip/a%2Fb"),
+                get("http://careful.example:@http@/strip%2Fa"),
+                get("http://careful.example:@http@/%2Fa"),
+                get("http://careful.example:@http@/a%2Fb").told(&[("auth", 401)]),
+                get("http://some.example:@http@/admin%2Fa"),
+                get("http://some.example:@http@/admin/a%2Fb"),
+                get("http://some.example:@http@/a%2F..%2Fb"),
+                with(
+                    "http://careful.example:@http@/a",
+                    &[("Host", "a,b.careful.example")],
+                ),
+                with(
+                    "http://careful.example:@http@/a",
+                    &[("Host", "Careful.Example.:80")],
+                ),
+            ],
+        },
+        Scene {
+            name: "auth servers over https and in front of a cache",
+            config: json!({ "sites": [
+                {
+                    "name": "safe", "hosts": ["safe.example"], "tls": { "acme": { "email": "a@safe.example", "directory": "https://127.0.0.1:@dead@/directory" } },
+                    "routes": [
+                        { "name": "login", "forwardAuth": { "to": "http://127.0.0.1:@auth@/verify", "copyHeaders": ["Remote-User"] } },
+                        { "name": "safe", "proxy": { "to": "http://127.0.0.1:@quiet@", "cache": { "ttl": "1m", "statusHeader": true } } },
+                    ],
+                },
+            ] }),
+            files: &[],
+            requests: vec![
+                get("https://safe.example:@https@/h1"),
+                get("https://safe.example:@https@/h2?a=b").over("h2"),
+                get("https://safe.example:@https@/h3").over("h3"),
+                get("https://safe.example:@https@/no")
+                    .over("h2")
+                    .told(&[("auth", 401)]),
             ],
         },
         Scene {
