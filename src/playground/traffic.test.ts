@@ -459,7 +459,7 @@ describe("the response cache", () => {
   const cached = (over?: Partial<CacheOutcome>) => course({ end: { cache: looksUp(over) } });
   const kept = (staleWhileRevalidate: number, staleIfError: number) =>
     cached({ fresh: { ttl: 5, staleWhileRevalidate, staleIfError } });
-  const SIZE = { size: 1 << 28, steps: ["proxy"] };
+  const SIZE = { size: 1 << 28, disk: null, steps: ["proxy"] };
   const rules = { origins: [origin("a"), origin("b")], pools: [pool({ a: 1, b: 1 })], cache: SIZE };
   const all = (made: Traffic) => asked(made, "a") + asked(made, "b");
   const down = (made: Traffic) => {
@@ -551,13 +551,33 @@ describe("the response cache", () => {
     expect(all(made)).toBe(3);
   });
 
+  const long = cached({ fresh: { ttl: 600, staleWhileRevalidate: 0, staleIfError: 0 } });
+  /** What the origins were asked in all, after one more request under each of the rules. */
+  const reloaded = (first: Rules, ...then: Rules[]) => {
+    const made = traffic(first);
+    run(made, long, 10, 1);
+    return then.map((next) => {
+      made.load(next);
+      made.send(long);
+      made.advance(made.now + 10);
+      return all(made);
+    });
+  };
+
   test("a reload keeps the responses of a store of the same size", () => {
-    const made = traffic(rules);
-    run(made, cached(), 10, 1);
-    made.load({ ...NOTHING, ...rules });
-    made.send(cached());
-    made.advance(made.now + 0.01);
-    expect(all(made)).toBe(1);
+    const of = (size: number) => ({ ...NOTHING, ...rules, cache: { ...SIZE, size } });
+    expect(reloaded(of(1 << 28), of(1 << 28), of(1 << 27))).toEqual([1, 2]);
+  });
+
+  test("a reload keeps the responses of a store on disk while its path is the same", () => {
+    const at = (path: string, size: number) => ({
+      ...NOTHING,
+      ...rules,
+      cache: { ...SIZE, size, disk: { path, memory: 1 << 26 } },
+    });
+    const inMemory = { ...NOTHING, ...rules };
+    const then = [at("/a", 1 << 29), at("/b", 1 << 29), inMemory];
+    expect(reloaded(at("/a", 1 << 28), ...then)).toEqual([1, 2, 3]);
   });
 
   test("nothing stays in flight", () => {

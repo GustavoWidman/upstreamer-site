@@ -150,13 +150,15 @@ export class Traffic {
 
   /**
    * Takes requests under new rules from here on. As in a reload, an origin keeps its health, a
-   * `limit` step that did not change keeps its buckets, and a store of the same size its
-   * responses. A key is of one step as it is written, so a step that changed finds none of them.
+   * `limit` step that did not change keeps its buckets, and a store of the same size, or on disk
+   * at the same path, its responses. A key is of one step as it is written, so a step that
+   * changed finds none of them.
    */
   load({ origins, pools, limits, cache }: Rules): void {
     const { plan } = this;
     const known = new Map([...plan.origins.values()].map((state) => [state.facts.url, state]));
     const carried = [...plan.buckets.values()];
+    const place = cache && (cache.disk?.path ?? cache.size);
     this.plan = {
       origins: new Map(
         origins.map((facts) => {
@@ -178,7 +180,12 @@ export class Traffic {
           return [limit.id, { identity, buckets }];
         }),
       ),
-      store: cache && (plan.store?.size === cache.size ? plan.store : new Store<Ride>(cache.size)),
+      store:
+        place === null
+          ? null
+          : plan.store?.identity === place
+            ? plan.store
+            : new Store<Ride>(place),
     };
   }
 
