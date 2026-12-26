@@ -154,6 +154,7 @@ export class Shaft {
     if (main.firstElementChild!.innerHTML !== name.innerHTML)
       main.firstElementChild!.replaceWith(name);
     why.dataset.when = row.step.when ? matcherText(row.step.when) : "";
+    if (!item.dataset.standing) write(why, why.dataset.when);
     this.wheels(shown, row);
   }
 

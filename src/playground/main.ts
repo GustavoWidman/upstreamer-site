@@ -73,7 +73,7 @@ let pointed: string | undefined;
 let last = 0;
 
 /** Lets the time run. Called for every picture, and now and then where there are none. */
-function run(): void {
+function pass(): void {
   const time = performance.now() / 1000;
   const seconds = Math.min(0.3, time - last);
   last = time;
@@ -152,7 +152,7 @@ function wheelLook(origin: string, key: string, chosen: number): Look {
 }
 
 function show(): Show {
-  run();
+  pass();
   const flying = traffic.flights.size > 0 || traffic.rate > 0;
   const busy = mode === "traffic" ? flying && !calm.matches : Boolean(walk && !walk.over);
   const speed = mode === "traffic" ? Math.min(2.4, Math.sqrt(traffic.rate) * 0.22) : 0;
@@ -253,7 +253,12 @@ async function compile(): Promise<void> {
     judging = window.setTimeout(judge, now ? PATIENCE : 0, report.diagnostics);
     return;
   }
-  now = running(report, asked.text, now);
+  run(report, asked.text);
+}
+
+/** Puts a config that compiled to work. */
+function run(report: Extract<Report, { ok: true }>, text: string): void {
+  now = running(report, text, now);
   traffic.load(now.map);
   verdict(report.summary, report.warnings);
   site = Math.min(site, now.sites.length - 1);
@@ -741,7 +746,7 @@ function count(): void {
 
 window.setInterval(() => {
   if (document.hidden || !now) return;
-  if (performance.now() / 1000 - last > 0.2) run();
+  if (performance.now() / 1000 - last > 0.2) pass();
   count();
   if (calm.matches) drawing.wake();
 }, 250);
@@ -810,6 +815,10 @@ async function start(): Promise<void> {
   menu();
   setRate();
   open(narrow.matches ? "file" : "traffic");
+  if (text === FIRST) {
+    const report = JSON.parse($("#report").textContent!) as Report;
+    if (report.ok) run(report, text);
+  }
   await compile();
   page.dataset.ready = "";
 }

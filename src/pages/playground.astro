@@ -1,4 +1,7 @@
 ---
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { initSync, inspect } from "../../engine/pkg/engine";
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import Base from "../layouts/Base.astro";
@@ -7,6 +10,10 @@ import first from "../playground/starts/shop.toml?raw";
 import "../styles/playground.css";
 
 const lines = highlight(first, "toml");
+
+// What the compiler says of the first config, so that the machine stands before the engine is here.
+initSync({ module: readFileSync(join(process.cwd(), "engine/pkg/engine_bg.wasm")) });
+const report = JSON.stringify(inspect(first, "toml", {})).replaceAll("<", "\\u003c");
 ---
 
 <Base
@@ -74,6 +81,7 @@ const lines = highlight(first, "toml");
       </div>
     </section>
   </main>
+  <script type="application/json" id="report" is:inline set:html={report} />
   <Footer />
 </Base>
 <script>
