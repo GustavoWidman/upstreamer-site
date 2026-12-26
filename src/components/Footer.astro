@@ -3,13 +3,13 @@ import { REPOSITORY, VERSION } from "../lib/upstreamer";
 ---
 
 <footer class="footer">
-  <p class="links">
+  <p class="links" data-words>
     <a href="/docs">docs</a>
     <a href="/playground">playground</a>
     <a href="/docs/benchmarks">benchmarks</a>
     <a href={REPOSITORY}>github</a>
   </p>
-  <p>
+  <p data-words>
     version <a href={`${REPOSITORY}/releases/tag/v${VERSION}`}>{VERSION}</a>, mit licence, by{" "}
     <a href="https://guswid.com">gustavo widman</a>. <slot />
   </p>

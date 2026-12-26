@@ -128,7 +128,7 @@ export function measure(): Layout {
       boxes: wordsIn(stage.pin),
       top: (scroll: number) => pinTop(stage, scroll),
     })),
-    ...all("[data-pass]").map((element) => {
+    ...all("[data-pass], .footer").map((element) => {
       const top = element.getBoundingClientRect().top + window.scrollY;
       return { boxes: wordsIn(element), top: (scroll: number) => top - scroll };
     }),
