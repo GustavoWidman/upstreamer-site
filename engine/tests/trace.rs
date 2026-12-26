@@ -6,7 +6,7 @@ mod support;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
-use support::live::{Answer, ORIGIN, Program, Seen, free_port, origin, plain, secure};
+use support::live::{Answer, Program, Seen, free_port, headers, origin, plain, secure};
 use support::scenes::{PORTS, Request, Scene, scenes};
 use support::{Dir, all};
 use upstreamer_playground::{inspect, trace};
@@ -15,7 +15,8 @@ fn plays(scene: &Scene) -> Result<(), String> {
     let dir = Dir::new();
     let seen = Seen::default();
     let port = |name: &str| match name {
-        "one" | "two" | "three" => origin(&seen),
+        "one" | "two" | "three" => origin(&seen, false),
+        "quiet" => origin(&seen, true),
         _ => free_port(),
     };
     let ports: BTreeMap<&str, u16> = PORTS.map(|name| (name, port(name))).into();
@@ -77,14 +78,26 @@ fn plays(scene: &Scene) -> Result<(), String> {
         seen.take();
         let answer = send(request, &url, &headers);
         let mut wrong = Vec::new();
-        compare(&traced, answer.as_ref(), &seen.take(), &mut wrong);
+        let quiet = ports["quiet"];
+        compare(&traced, answer.as_ref(), &seen.take(), quiet, &mut wrong);
+        cached(&traced, answer.as_ref(), &mut wrong);
+        for outcome in [&traced["outcome"], &traced["error"]["outcome"]] {
+            if let Some(result) = outcome["cache"]["result"].as_str() {
+                let site = traced["site"]["name"].as_str().unwrap();
+                let route = name_at(&report["map"], outcome["step"].as_str().unwrap());
+                let series = format!(
+                    "upstreamer_cache_requests_total{{site=\"{site}\",route=\"{route}\",result=\"{result}\"}}"
+                );
+                *answered.entry(series).or_default() += 1;
+            }
+        }
         if let (Some(answer), Some(site)) = (&answer, traced["site"]["name"].as_str()) {
             let class = answer.status / 100;
             let series = match route(&report["map"], &traced) {
                 Some(route) => format!("site=\"{site}\",route=\"{route}\""),
                 None => "site=\"\",route=\"\"".to_owned(),
             };
-            let series = format!("{{{series},code=\"{class}xx\"}}");
+            let series = format!("upstreamer_requests_total{{{series},code=\"{class}xx\"}}");
             *answered.entry(series).or_default() += 1;
         }
         if !wrong.is_empty() {
@@ -134,6 +147,7 @@ fn compare(
     traced: &Value,
     answer: Option<&Answer>,
     seen: &[(u16, String)],
+    quiet: u16,
     wrong: &mut Vec<String>,
 ) {
     let mut differ = |what: &str, program: &dyn std::fmt::Debug, engine: &dyn std::fmt::Debug| {
@@ -198,13 +212,16 @@ fn compare(
         expected.push((text(0).to_ascii_lowercase(), text(1)));
     }
     if response["from"] == "origin" {
-        for (name, value) in ORIGIN {
+        let quiet = last["url"]
+            .as_str()
+            .is_some_and(|url| url.ends_with(&format!(":{quiet}")));
+        for (name, value) in headers(quiet) {
             let removed = response["removes"].as_array().unwrap().iter();
             let mut removed = removed.filter_map(Value::as_str);
             if !removed.any(|n| n.eq_ignore_ascii_case(name))
-                && !expected.iter().any(|(n, _)| n == name)
+                && !expected.iter().any(|(n, _)| n == *name)
             {
-                expected.push((name.to_owned(), value.to_owned()));
+                expected.push(((*name).to_owned(), (*value).to_owned()));
             }
         }
     }
@@ -227,6 +244,32 @@ fn compare(
     }
 }
 
+/// What the trace says of the cache in words is what `Cache-Status` says.
+fn cached(traced: &Value, answer: Option<&Answer>, wrong: &mut Vec<String>) {
+    let cache = &traced["outcome"]["cache"];
+    let status = answer.and_then(|answer| {
+        let mut fields = answer.headers.iter();
+        fields.find(|(name, _)| name == "cache-status")
+    });
+    let Some((_, status)) = status.filter(|_| cache.is_object()) else {
+        return;
+    };
+    let stored = status.contains("; stored");
+    let ttl = status
+        .split("; ")
+        .find_map(|part| part.strip_prefix("ttl="));
+    let ttl: Option<u64> = ttl.map(|ttl| ttl.parse().unwrap());
+    let bypassed = status.contains("; fwd=") && cache["result"] == "bypass";
+    let method = status.contains("fwd=method") || status.contains("fwd=bypass");
+    if cache["stored"] != stored
+        || stored && cache["fresh"]["ttl"].as_u64() != ttl
+        || cache["reason"].is_null() != stored
+        || bypassed != method
+    {
+        wrong.push(format!("cache: the program {status:?}, the engine {cache}"));
+    }
+}
+
 /// The `route` label of a request: the nearest name around the step that answered, or that
 /// raised the error an error route answered. `None` when no step did.
 fn route(map: &Value, traced: &Value) -> Option<String> {
@@ -235,12 +278,16 @@ fn route(map: &Value, traced: &Value) -> Option<String> {
     if did["kind"] != "answer" && !(did["kind"] == "limit" && did.get("refused").is_some()) {
         return None;
     }
-    let step = last["step"].as_str()?;
+    Some(name_at(map, last["step"].as_str()?))
+}
+
+/// The nearest name around a step.
+fn name_at(map: &Value, step: &str) -> String {
     let mut found = String::new();
     for site in map["sites"].as_array().unwrap() {
         walk(&site["steps"], step, &mut found);
     }
-    Some(found)
+    found
 }
 
 fn walk(steps: &Value, wanted: &str, name: &mut String) {
@@ -255,8 +302,8 @@ fn walk(steps: &Value, wanted: &str, name: &mut String) {
     }
 }
 
-/// The program's own count of requests, once it has counted as many as `answered` has. Its
-/// workers publish their counts within a second.
+/// The program's own counts of requests and of what its cache made of them, once it has counted
+/// as many as `answered` has. Its workers publish their counts within a second.
 fn counted(port: u16, answered: &BTreeMap<String, u64>) -> BTreeMap<String, u64> {
     let wanted: u64 = answered.values().sum();
     let mut counts = BTreeMap::new();
@@ -265,7 +312,10 @@ fn counted(port: u16, answered: &BTreeMap<String, u64>) -> BTreeMap<String, u64>
         counts = page
             .body
             .lines()
-            .filter_map(|line| line.strip_prefix("upstreamer_requests_total"))
+            .filter(|line| {
+                line.starts_with("upstreamer_requests_total{")
+                    || line.starts_with("upstreamer_cache_requests_total{")
+            })
             .filter_map(|line| line.rsplit_once(' '))
             .map(|(labels, count)| (labels.to_owned(), count.parse().unwrap()))
             .filter(|(labels, count)| *count > 0 && !labels.contains("site=\"metrics\""))

@@ -4,7 +4,10 @@ use serde_json::{Value, json};
 
 /// A config and the requests to send it. In a text of either, `@dir@` is the test's directory,
 /// `@http@`, `@https@` and `@own@` are ports the program may listen on, `@one@`, `@two@` and
-/// `@three@` ports of origins, and `@dead@` is one nothing listens on.
+/// `@three@` ports of origins, `@quiet@` is that of an origin that does not say how long its
+/// answers are fresh, and `@dead@` is one nothing listens on. The program keeps what it stores
+/// from one request to the next, and a trace is always of the first, so no two requests of a
+/// scene may ask a cached step for the same thing.
 pub struct Scene {
     pub name: &'static str,
     pub config: Value,
@@ -42,7 +45,9 @@ impl Request {
     }
 }
 
-pub const PORTS: [&str; 7] = ["http", "https", "own", "dead", "one", "two", "three"];
+pub const PORTS: [&str; 8] = [
+    "http", "https", "own", "dead", "one", "two", "three", "quiet",
+];
 
 pub fn scenes() -> Vec<Scene> {
     vec![
@@ -382,6 +387,141 @@ pub fn scenes() -> Vec<Scene> {
                 get("http://secure.example:@http@/a?b=c"),
                 get("http://secure.example:@http@/.well-known/acme-challenge/none"),
                 get("http://plain.example:@http@/"),
+            ],
+        },
+        Scene {
+            name: "the response cache",
+            config: json!({ "sites": [{
+                "name": "blog", "hosts": ["blog.example"],
+                "routes": [
+                    { "name": "pages", "when": { "path": "/pages/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@",
+                        "cache": {
+                            "ttl": "1m", "staleWhileRevalidate": "30s", "staleIfError": "1h",
+                            "statusHeader": true,
+                        },
+                    } },
+                    { "name": "asks", "when": { "path": "/asks/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@", "cache": { "statusHeader": true },
+                    } },
+                    { "name": "missing", "when": { "path": "/missing/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@",
+                        "cache": { "ttl": { "404": "1m" }, "statusHeader": true },
+                    } },
+                    { "name": "never", "when": { "path": "/never/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@",
+                        "cache": { "ttl": "0s", "statusHeader": true },
+                    } },
+                    { "name": "country", "when": { "path": "/country/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@",
+                        "headers": { "X-Country": "{header.X-Country}", "Cookie": false },
+                        "cache": { "ttl": "10s", "by": ["{header.X-Plan}"], "statusHeader": true },
+                    } },
+                    { "name": "silent", "when": { "path": "/silent/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@", "cache": { "ttl": "1m" },
+                    } },
+                    { "name": "squeezed", "when": { "path": "/squeezed/*" }, "routes": [
+                        { "encode": ["gzip"] },
+                        { "requestHeaders": { "X-Before": "{remote_host}" } },
+                        { "headers": { "X-Path": "{path}" } },
+                        { "stripPrefix": "/squeezed" },
+                        { "proxy": {
+                            "to": "http://127.0.0.1:@quiet@",
+                            "cache": { "ttl": "1m", "statusHeader": true },
+                        } },
+                    ] },
+                    { "name": "down", "when": { "path": "/down/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@dead@",
+                        "cache": { "ttl": "1m", "staleIfError": "1h", "statusHeader": true },
+                    } },
+                    { "name": "api", "proxy": "http://127.0.0.1:@one@" },
+                ],
+                "errors": [
+                    { "status": [502], "routes": [
+                        { "name": "sorry", "when": { "path": "/down/page" }, "proxy": "http://127.0.0.1:@two@" },
+                    ] },
+                ],
+            }, {
+                "name": "safe", "hosts": ["safe.example"],
+                "tls": { "acme": { "email": "a@safe.example", "directory": "https://127.0.0.1:@dead@/directory" } },
+                "routes": [{ "name": "safe-pages", "proxy": {
+                    "to": "http://127.0.0.1:@quiet@", "cache": { "ttl": "1m", "statusHeader": true },
+                } }],
+            }] }),
+            files: &[],
+            requests: vec![
+                get("http://blog.example:@http@/pages/a?b=c"),
+                with(
+                    "http://blog.example:@http@/pages/cookie",
+                    &[("Cookie", "sid=1")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/authorization",
+                    &[("Authorization", "Basic YTpi")],
+                ),
+                get("http://blog.example:@http@/pages/head").method("HEAD"),
+                with(
+                    "http://blog.example:@http@/pages/range",
+                    &[("Range", "bytes=0-1")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/no-store",
+                    &[("Cache-Control", "no-store")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/no-cache",
+                    &[("Cache-Control", "no-cache")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/if-none-match",
+                    &[("If-None-Match", "\"x\"")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/if-match",
+                    &[("If-Match", "\"x\"")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/if-unmodified",
+                    &[("If-Unmodified-Since", "Sat, 01 Jan 2022 00:00:00 GMT")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/body",
+                    &[("Content-Length", "3")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/encoding",
+                    &[("Accept-Encoding", "gzip, br;q=0.5")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/odd-encoding",
+                    &[("Accept-Encoding", "rot13, identity;q=0")],
+                ),
+                with(
+                    "http://blog.example:@http@/pages/a",
+                    &[("Content-Length", "3")],
+                )
+                .method("POST"),
+                get("http://blog.example:@http@/pages/a").method("DELETE"),
+                get("http://blog.example:@http@/pages/options").method("OPTIONS"),
+                get("https://safe.example:@https@/h2").over("h2"),
+                get("https://safe.example:@https@/h3").over("h3"),
+                get("http://blog.example:@http@/asks/a"),
+                get("http://blog.example:@http@/missing/a"),
+                get("http://blog.example:@http@/never/a"),
+                with(
+                    "http://blog.example:@http@/country/a",
+                    &[("X-Country", "br"), ("X-Plan", "pro"), ("Cookie", "sid=1")],
+                ),
+                get("http://blog.example:@http@/silent/a"),
+                with(
+                    "http://blog.example:@http@/squeezed/a",
+                    &[("Accept-Encoding", "gzip")],
+                ),
+                get("http://blog.example:@http@/down/page"),
+                get("http://blog.example:@http@/down/other"),
+                get("http://blog.example:@http@/api"),
+                get("http://blog.example:@http@/pages/a").method("PUT"),
+                get("http://blog.example:@http@/api/a").method("DELETE"),
             ],
         },
         Scene {

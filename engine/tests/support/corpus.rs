@@ -188,6 +188,12 @@ fn documents() -> Vec<(&'static str, Value)> {
     let sites = |sites: Value| json!({ "version": 1, "sites": sites });
     let kube = |source: Value| proxy(json!({ "to": { "kubernetes": source } }));
     let two = json!(["http://127.0.0.1:1", "http://127.0.0.1:2"]);
+    let cached = |cache: Value| proxy(json!({ "to": "http://a:1", "cache": cache }));
+    let store = |settings: Value, cache: Value| {
+        let mut config = cached(cache);
+        config["cache"] = settings;
+        config
+    };
     vec![
         // The document.
         ("no version", json!({ "sites": [] })),
@@ -806,6 +812,90 @@ fn documents() -> Vec<(&'static str, Value)> {
                 "namespace": "a", "service": "b", "port": "web", "scheme": "https",
                 "serverName": "b.example",
             })),
+        ),
+        // The response cache.
+        (
+            "a ttl for a status that is never stored",
+            cached(json!({ "ttl": { "200": "1m", "500": "1s" } })),
+        ),
+        (
+            "a ttl for no status",
+            cached(json!({ "ttl": { "ok": "1s" } })),
+        ),
+        (
+            "a ttl of a part of a second",
+            cached(json!({ "ttl": "1500ms" })),
+        ),
+        (
+            "stale times of parts of seconds",
+            cached(json!({ "staleWhileRevalidate": "2500ms", "staleIfError": "1ms" })),
+        ),
+        ("a ttl that is a number", cached(json!({ "ttl": 60 }))),
+        (
+            "a ttl that is no duration",
+            cached(json!({ "ttl": "soon" })),
+        ),
+        ("a cache that is a word", cached(json!("on"))),
+        ("an unknown cache key", cached(json!({ "key": "{path}" }))),
+        (
+            "a by with an unknown placeholder",
+            cached(json!({ "by": ["{header.X-Country}", "{country}"] })),
+        ),
+        ("a by that is no list", cached(json!({ "by": "{host}" }))),
+        (
+            "an object too large for the store",
+            cached(json!({ "maxObject": "33MiB" })),
+        ),
+        (
+            "a store that is too small",
+            store(json!({ "size": "7MiB" }), json!(true)),
+        ),
+        (
+            "a largest object above an eighth of the store",
+            store(json!({ "size": "64MiB", "maxObject": "9MiB" }), json!(true)),
+        ),
+        (
+            "a step's object above an eighth of the store",
+            store(json!({ "size": "64MiB" }), json!({ "maxObject": "9MiB" })),
+        ),
+        (
+            "an unknown key of the store",
+            store(json!({ "path": "/var/cache" }), json!(true)),
+        ),
+        (
+            "a store that no step uses",
+            store(json!({ "size": "64MiB" }), json!(false)),
+        ),
+        (
+            "a cache in an error route",
+            json!({
+                "version": 1,
+                "sites": [{
+                    "name": "a", "hosts": ["a.example"], "routes": [],
+                    "errors": [{ "routes": [
+                        { "proxy": { "to": "http://a:1", "cache": true } },
+                    ] }],
+                }],
+            }),
+        ),
+        (
+            "a cached step with several mistakes",
+            store(
+                json!({ "size": "1MiB" }),
+                json!({ "ttl": { "302": "1ms", "503": "1s" }, "by": ["{re.1}"] }),
+            ),
+        ),
+        ("a cache that is right", cached(json!(true))),
+        (
+            "a cache with all its settings",
+            store(
+                json!({ "size": "64MiB", "maxObject": "2MiB" }),
+                json!({
+                    "ttl": { "200": "10m", "404": "5s" }, "staleWhileRevalidate": "30s",
+                    "staleIfError": "1d", "by": ["{header.X-Country}"], "maxObject": "1MiB",
+                    "statusHeader": true,
+                }),
+            ),
         ),
         // Several at once, and none.
         (

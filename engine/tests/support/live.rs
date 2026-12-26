@@ -9,13 +9,21 @@ use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// The headers of an origin's answers.
-pub const ORIGIN: [(&str, &str); 4] = [
+/// The headers of an origin's answers. Those of a quiet one stop before the last, and so say
+/// nothing about how long the answer is fresh, like the origins of a trace.
+const HEADERS: [(&str, &str); 4] = [
     ("server", "echo"),
     ("x-powered-by", "echo"),
-    ("cache-control", "max-age=1"),
     ("content-type", "text/plain"),
+    ("cache-control", "max-age=1"),
 ];
+
+pub fn headers(quiet: bool) -> &'static [(&'static str, &'static str)] {
+    match quiet {
+        true => &HEADERS[..3],
+        false => &HEADERS,
+    }
+}
 
 /// A port nothing listens on at the moment.
 pub fn free_port() -> u16 {
@@ -35,7 +43,7 @@ impl Seen {
 
 /// Starts an origin that writes down each request head and answers 200. Its threads end with
 /// the test.
-pub fn origin(seen: &Seen) -> u16 {
+pub fn origin(seen: &Seen, quiet: bool) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("an origin's port");
     let port = listener.local_addr().unwrap().port();
     let seen = seen.clone();
@@ -53,7 +61,7 @@ pub fn origin(seen: &Seen) -> u16 {
                     let bodiless = head.starts_with("HEAD ");
                     seen.0.lock().unwrap().push((port, head));
                     let mut answer = "HTTP/1.1 200 OK\r\ncontent-length: 3\r\n".to_owned();
-                    for (name, value) in ORIGIN {
+                    for (name, value) in headers(quiet) {
                         answer.push_str(&format!("{name}: {value}\r\n"));
                     }
                     answer.push_str(if bodiless { "\r\n" } else { "\r\nok\n" });
