@@ -97,6 +97,18 @@ routes = [
     expect(first!.client).not.toBe(second!.client);
   });
 
+  test("visitors ask for paths of their own where a hash goes by the path", () => {
+    const balance = 'balance = { hash = "{path}" }';
+    const { sites, map } = run(`version = 1
+[[sites]]
+name = "a"
+hosts = ["a.example"]
+routes = [{ proxy = { to = ["http://10.0.0.1:1", "http://10.0.0.2:1"], ${balance} } }]`);
+    const [one] = candidates(sites[0]!, map);
+    const urls = [0, 1, 2].map((n) => new URL(fromVisitor(one!, sites[0]!, map, n).url).pathname);
+    expect(urls).toEqual(["/", "/2", "/3"]);
+  });
+
   test("behind a trusted proxy, the address is in its header", () => {
     const { sites, map } = run(
       `trustedProxies = { from = ["10.0.0.0/8"], header = "X-Real-IP" }\n${TEXT}`,

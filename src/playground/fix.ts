@@ -29,10 +29,12 @@ function distance(a: string, b: string): number {
 /** `line` is the text the message is about. The compiler points at the value of a key it does not know. */
 export function fixFor({ message, column }: Diagnostic, line: string): Fix | undefined {
   const [, wrong, rest] =
-    /^unknown (?:field|variant) `([^`]+)`, expected (.*)$/s.exec(message) ?? [];
+    /^unknown (?:field|variant|key) `([^`]+)`.*?expected (.*)$/s.exec(message) ?? [];
   if (!wrong || !rest) return undefined;
-  const [best] = [...rest.matchAll(/`([^`]+)`/g)]
-    .map(([, right = ""]) => ({ right, far: distance(wrong.toLowerCase(), right.toLowerCase()) }))
+  // Names are in backticks, or in a list between parentheses.
+  const [best] = [...rest.matchAll(/`([^`]+)`|(?<=[(,]\s*)(\w+)(?=[,)])/g)]
+    .map(([, quoted, listed]) => quoted ?? listed ?? "")
+    .map((right) => ({ right, far: distance(wrong.toLowerCase(), right.toLowerCase()) }))
     .sort((a, b) => a.far - b.far);
   if (!best || best.far > Math.max(1, Math.floor(wrong.length / 3))) return undefined;
   const before = line.lastIndexOf(wrong, (column ?? 1) - 1);

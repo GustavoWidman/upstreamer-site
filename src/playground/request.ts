@@ -180,8 +180,9 @@ function suggestion(base: string, wanted: Wanted, client: string): Suggestion {
   const { method = "GET", headers } = wanted;
   const url = urlOf(base, wanted);
   const path = url.slice(base.length);
+  const extra = headers.map(([name]) => ` + ${name}`).join("");
   return {
-    label: method === "GET" ? path : `${method} ${path}`,
+    label: `${method === "GET" ? "" : `${method} `}${path}${extra}`,
     text: [`${method} ${url}`, ...headers.map(([name, value]) => `${name}: ${value}`)].join("\n"),
     request: { method, url, headers, client },
   };
@@ -249,6 +250,10 @@ export function fromVisitor(
     for (const [name, value] of fields.query) {
       if (!url.includes(`${name}=`)) url += `${url.includes("?") ? "&" : "?"}${name}=${value}`;
     }
+  }
+  // Where the path tells requests apart, each visitor wants something else.
+  if (visitor > 0 && templates.some((template) => /\{(path|uri)\}/.test(template ?? ""))) {
+    url = url.replace(/\/1?(?=$|\?)/, `/${visitor + 1}`);
   }
   const proxy = map.trustedProxies;
   if (proxy) headers.set(proxy.header.toLowerCase(), address);

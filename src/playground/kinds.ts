@@ -80,7 +80,12 @@ const KINDS: Record<ActionKind, Kind> = {
     },
   },
   routes: { shape: frame, page: PAGES.routes },
-  firstOf: { shape: frame, page: PAGES.routes, name: "first of" },
+  firstOf: {
+    shape: frame,
+    page: PAGES.routes,
+    name: "first of",
+    label: (label) => label.replace(/^the first of /, ""),
+  },
   include: { shape: frame, page: PAGES.config },
   proxy: { shape: outlet, page: PAGES.proxy },
   files: { shape: files, page: PAGES.files },
