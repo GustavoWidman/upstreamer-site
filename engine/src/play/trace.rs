@@ -261,9 +261,16 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
     let has_body = !body.replayable();
     let upstreams = upstreams(&plan);
     let (down, notes) = down(&plan, &upstreams, request);
+    let snap = Rc::new(CoreSnapshot {
+        limits: Limiters::carry(&plan, None),
+        cache: Cache::carry(&plan, None).map(|cache| Rc::new(CoreCache::new(cache))),
+        metrics: plan.metrics.then_some(Counters),
+        plan: Rc::new(plan),
+        upstreams,
+    });
     let core = Core {
         index: 0,
-        regex: RefCell::new(RegexCaches::for_plan(&plan)),
+        regex: RefCell::new(RegexCaches::for_plan(&snap.plan)),
         catalog: RefCell::new(Catalog::of(request.files.as_deref())),
         upstreams: Pools::default(),
         clock: Clock {
@@ -271,13 +278,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
             mono: Cell::new(NOW),
         },
         down,
-    };
-    let snap = CoreSnapshot {
-        limits: Limiters::carry(&plan, None),
-        cache: Cache::carry(&plan, None).map(|cache| Rc::new(CoreCache::new(cache))),
-        metrics: plan.metrics.then_some(Counters),
-        plan: Rc::new(plan),
-        upstreams,
+        snapshot: snap.clone(),
     };
     let mut response = Response::slot();
     tape::take();

@@ -20,6 +20,7 @@ pub(crate) struct Core {
     pub clock: Clock,
     /// Origins that refuse connections.
     pub down: Vec<OriginId>,
+    pub snapshot: Rc<CoreSnapshot>,
 }
 
 impl Core {
@@ -29,8 +30,9 @@ impl Core {
         unreachable!("nothing runs in the background")
     }
 
+    /// The configuration of this moment. No reload changes it while a request runs.
     pub fn snapshot(&self) -> Rc<CoreSnapshot> {
-        unreachable!("nothing runs in the background")
+        self.snapshot.clone()
     }
 }
 
