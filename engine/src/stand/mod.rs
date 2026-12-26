@@ -5,6 +5,7 @@ pub(crate) mod acme;
 pub(crate) mod aws_lc_rs;
 pub(crate) mod body;
 pub(crate) mod catalog;
+pub(crate) mod descriptors;
 pub(crate) mod interim;
 pub(crate) mod log;
 pub(crate) mod metrics;

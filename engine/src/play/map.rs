@@ -103,8 +103,12 @@ pub(crate) fn map(
         "pools": mapper.pools(),
         "origins": mapper.origins(),
         "limits": mapper.limits,
-        "cache": plan.cache.map(|store| json!({
-            "size": store.size, "steps": mapper.cached_steps,
+        "cache": plan.cache.as_ref().map(|store| json!({
+            "size": store.size,
+            "disk": store.disk.as_ref().map(|disk| json!({
+                "path": disk.path.to_string_lossy(), "memory": disk.memory,
+            })),
+            "steps": mapper.cached_steps,
         })),
         "metrics": plan.metrics,
         "trustedProxies": config.trusted_proxies.as_ref().map(|trust| json!({

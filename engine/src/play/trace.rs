@@ -277,7 +277,7 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
     let auth = told(&plan, request, &mut notes);
     let snap = Rc::new(CoreSnapshot {
         limits: Limiters::carry(&plan, None),
-        cache: Cache::carry(&plan, None).map(|cache| Rc::new(CoreCache::new(cache))),
+        cache: Cache::carry(&plan, None, None).map(|cache| Rc::new(CoreCache::new(cache))),
         metrics: plan.metrics.then_some(Counters),
         plan: Rc::new(plan),
         upstreams,

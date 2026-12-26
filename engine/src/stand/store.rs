@@ -1,32 +1,66 @@
 //! The store of the response cache, as the first request finds it: empty. What the request looks
 //! up, stores and removes is written on the tape. There is no stored response, by its type, so
-//! what upstreamer does with one is compiled to nothing.
+//! what upstreamer does with one is compiled to nothing. One on disk is no different: the first
+//! request finds its directory empty.
 
 use crate::cache::policy::Freshness;
 use crate::play::tape;
 use std::convert::Infallible;
-use std::hash::{BuildHasherDefault, DefaultHasher};
+use std::hash::{DefaultHasher, Hasher};
 use std::io;
 use std::marker::PhantomData;
 use std::ops::Add;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Hashes without a seed: one config and one request always give one trace.
-pub(crate) type RandomState = BuildHasherDefault<DefaultHasher>;
+/// What a store on disk is made from.
+#[allow(dead_code)]
+pub(crate) struct OnDisk {
+    pub dir: PathBuf,
+    pub size: u64,
+    pub files: usize,
+    pub memory: u64,
+    pub token: Option<Token>,
+}
+
+/// What an upgrade hands over to find the store by. No process came before this one.
+pub(crate) enum Token {}
+
+/// What a store on disk writes of a response into its index, which none here has.
+#[allow(dead_code)]
+pub(crate) trait Meta: Sized {
+    const LEN: usize;
+    fn write(&self, out: &mut Vec<u8>);
+    fn read(bytes: &[u8]) -> Option<Self>;
+}
 
 pub(crate) struct Store<M>(PhantomData<M>);
 
 impl Store<Freshness> {
     /// The smallest budget a store works with.
-    pub const MIN_BUDGET: usize = 8 * 1024 * 1024;
+    pub const MIN_BUDGET: u64 = 8 * 1024 * 1024;
 
-    pub fn new(_: usize) -> io::Result<Arc<Self>> {
+    pub fn new(_: u64) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Store(PhantomData)))
     }
 
-    pub fn invalidate(&self, uri: u64) {
+    pub fn on_disk(_: OnDisk) -> io::Result<Arc<Self>> {
+        Ok(Arc::new(Store(PhantomData)))
+    }
+
+    pub fn resize(&self, _: u64) {}
+
+    /// Without a seed: one config and one request always give one trace.
+    pub fn hash(&self, url: &[u8]) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        hasher.write(url);
+        hasher.finish()
+    }
+
+    pub fn changed(&self, url: &[u8]) {
+        let uri = self.hash(url);
         tape::cached(|cached| cached.invalidates = Some(uri));
     }
 
@@ -39,6 +73,7 @@ impl Store<Freshness> {
         &self,
         _: u64,
         _: &[u8],
+        _: usize,
         _: Option<&Object<Freshness>>,
         _: impl Fn(&[u8], &Freshness) -> bool,
         _: impl Fn(&[u8], &Freshness) -> bool,
@@ -50,6 +85,7 @@ impl Store<Freshness> {
         &self,
         _: u64,
         _: &[u8],
+        _: usize,
         stale: &Object<Freshness>,
         _: impl Fn(&[u8], &Freshness) -> bool,
     ) -> Role<Freshness> {
@@ -78,6 +114,10 @@ impl Local<Freshness> {
         tape::cached(|cached| cached.asked = Some((uri, key.to_vec())));
         None
     }
+
+    pub fn read(&self, object: &Object<Freshness>) -> bool {
+        match object.0 {}
+    }
 }
 
 /// A stored response, of which there is none.
@@ -96,10 +136,20 @@ impl Object<Freshness> {
         match self.0 {}
     }
 
-    pub fn body(&self) -> bytes::Bytes {
+    pub fn body(&self) -> Stored {
         match self.0 {}
     }
 }
+
+/// The body of a stored response. Upstreamer's code has an arm for each.
+#[allow(dead_code)]
+pub(crate) enum Stored {
+    Bytes(bytes::Bytes),
+    File(Reading, u64),
+}
+
+/// The file that a stored body is sent from.
+pub(crate) enum Reading {}
 
 /// What `fill` answers. Upstreamer's code has an arm for each.
 #[allow(dead_code)]
@@ -140,7 +190,7 @@ impl FillGuard<Freshness> {
         true
     }
 
-    pub fn publish(self, _: impl Fn(&[u8], &Freshness) -> bool) -> bool {
+    pub fn publish(self, _: impl Fn(&[u8], &Freshness) -> bool + Send + 'static) -> bool {
         true
     }
 
