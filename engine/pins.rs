@@ -9,7 +9,7 @@
     ("encode.rs", "fn wrap", "e77132521039fa7d", "src/inside/wrap.rs"),
     ("main.rs", "fn convert_file", "6a64951dd2452bb2", "src/inside/program.rs"),
     ("proto/h1/server.rs", "fn read_head", "c650dc3f7cf7d581", "src/inside/intake.rs"),
-    ("proto/h2/mod.rs", "fn stream", "43f98a27b46a6bb3", "src/inside/intake.rs"),
+    ("proto/h2/mod.rs", "fn stream", "f27ef19d81ceb1ce", "src/inside/intake.rs"),
     ("body.rs", "impl RequestBody", "d230fcb8f1817fe8", "src/stand/body.rs"),
     ("body.rs", "impl Allowance", "7e0a808c5f4ebddc", "src/stand/body.rs"),
     ("files/catalog.rs", "impl Catalog", "0d0fbdc76e65ce41", "src/stand/catalog.rs"),
