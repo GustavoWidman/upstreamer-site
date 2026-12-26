@@ -2,47 +2,14 @@
  * What a drawing of the machine needs around it on a page: a renderer that survives the loss of its
  * context, a clock that rests when nothing moves, and a canvas that follows the size of its box.
  */
+import { createClock } from "./clock";
 import { loadFont } from "./glyphs";
 import { type Colours, createRenderer, type Renderer } from "./renderer";
 
-/** Matches for a reader who asked for less motion: draw what is there, and move nothing alone. */
-export const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+export { calm, type Clock, createClock } from "./clock";
 
 /** More pixels than this cost time and show nothing. */
 export const pixelRatio = (): number => Math.min(window.devicePixelRatio || 1, 2);
-
-export interface Clock {
-  /** Makes sure that `step` runs before the next picture. */
-  wake(): void;
-  stop(): void;
-}
-
-/**
- * Calls `step` before each picture with the seconds since the last one, until it returns false.
- * After a pause of the tab or a slow picture it gets a twentieth of a second at most.
- */
-export function createClock(step: (seconds: number) => boolean): Clock {
-  let request = 0;
-  let last = 0;
-  function tick(now: number): void {
-    const seconds = last ? Math.min((now - last) / 1000, 1 / 20) : 1 / 60;
-    last = now;
-    request = requestAnimationFrame(tick);
-    if (step(seconds)) return;
-    stop();
-  }
-  function stop(): void {
-    cancelAnimationFrame(request);
-    request = 0;
-    last = 0;
-  }
-  return {
-    wake() {
-      request ||= requestAnimationFrame(tick);
-    },
-    stop,
-  };
-}
 
 interface Keeping {
   /** A canvas nothing has drawn on. Asked for again after the context of the last one was lost. */

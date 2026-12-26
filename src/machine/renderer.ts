@@ -6,23 +6,9 @@
 import { cross, dot, type Solid, solidOf, STRIDE, unit, type Vec3 } from "./geometry";
 import { COUNT, drawSheet } from "./glyphs";
 import { CHOOSE, FULL, LAMP, LIT, MOST_WORDS, PIECE, SHADOW, TRAIL, TYPE } from "./shaders";
+import type { Turn } from "./turn";
 
-/** Column by column. */
-export type Turn = Float32Array;
-
-/** The way a view is turned: first about the upright axis, then nodding, then rolling. */
-export function turnOf(yaw: number, pitch: number, roll = 0): Turn {
-  const [ca, sa] = [Math.cos(yaw), Math.sin(yaw)];
-  const [cb, sb] = [Math.cos(pitch), Math.sin(pitch)];
-  const [cc, sc] = [Math.cos(roll), Math.sin(roll)];
-  const turn = new Float32Array(9);
-  [
-    [ca, sa * sb, -sa * cb],
-    [0, cb, sb],
-    [sa, -ca * sb, ca * cb],
-  ].forEach(([x, y, z], k) => turn.set([cc * x - sc * y, sc * x + cc * y, z], k * 3));
-  return turn;
-}
+export { type Turn, turnOf } from "./turn";
 
 /** One copy of a solid. Angles are in radians and lengths in units of the machine. */
 export interface Piece {
@@ -113,16 +99,18 @@ export interface View {
   pulse?: { z: number; width: number; strength: number };
 }
 
-/** A place kept free for words: its corners in css pixels, and how much of the light it takes. */
+/** A place kept free for words. */
 export interface Words {
+  /** Its corners in css pixels. */
   box: [x0: number, y0: number, x1: number, y1: number];
+  /** How much of the light it takes. */
   strength: number;
+  /** Over how many css pixels the machine fades towards it. */
+  edge: number;
 }
 
 export interface Picture {
   words?: Words[];
-  /** Over how many css pixels the machine fades towards the words. */
-  edge?: number;
   /** How much of this picture shows over the ones before it. Below 1, fast parts leave a trail. */
   share?: number;
 }
@@ -459,7 +447,7 @@ export async function createRenderer(
 
     prepare: meshOf,
 
-    draw(views, { words = [], edge = 40, share = 1 } = {}) {
+    draw(views, { words = [], share = 1 } = {}) {
       if (!targets) return;
       const { samples, smooth, flat, trail, cells } = targets;
       gl.disable(gl.BLEND);
@@ -497,15 +485,14 @@ export async function createRenderer(
       gl.uniform2f(choice.grid, columns, rows);
       gl.uniform2f(choice.cell, cellWidth / pixels, cellHeight / pixels);
       gl.uniform1f(choice.contrast, CONTRAST);
-      gl.uniform1f(choice.edge, edge);
       const boxes = new Float32Array(MOST_WORDS * 4);
-      const clearing = new Float32Array(MOST_WORDS);
-      words.slice(0, MOST_WORDS).forEach(({ box, strength }, k) => {
+      const clearing = new Float32Array(MOST_WORDS * 2);
+      words.slice(0, MOST_WORDS).forEach(({ box, strength, edge }, k) => {
         boxes.set(box, k * 4);
-        clearing[k] = strength;
+        clearing.set([strength, edge], k * 2);
       });
       gl.uniform4fv(choice.words, boxes);
-      gl.uniform1fv(choice.clearing, clearing);
+      gl.uniform2fv(choice.clearing, clearing);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);

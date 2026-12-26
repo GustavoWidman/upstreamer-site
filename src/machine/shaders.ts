@@ -133,7 +133,7 @@ void main() {
 }`;
 
 /** The most places for words one picture leaves free. */
-export const MOST_WORDS = 16;
+export const MOST_WORDS = 20;
 
 /**
  * Looks at a cell in six places and takes the character whose ink lies most like the light does.
@@ -146,8 +146,9 @@ uniform sampler2D picture, shapes;
 uniform int characters;
 uniform vec2 grid, cell;
 uniform vec4 words[${MOST_WORDS}];
-uniform float clearing[${MOST_WORDS}];
-uniform float edge, contrast;
+// How much of the light each takes, and over how many pixels around it.
+uniform vec2 clearing[${MOST_WORDS}];
+uniform float contrast;
 out vec4 colour;
 void main() {
   vec2 at = floor(gl_FragCoord.xy);
@@ -163,9 +164,9 @@ void main() {
   vec2 px = vec2(at.x + .5, grid.y - at.y - .5) * cell;
   float left = 1.;
   for (int i = 0; i < ${MOST_WORDS}; i++) {
-    if (clearing[i] <= 0.) continue;
+    if (clearing[i].x <= 0.) continue;
     float away = length(max(vec2(0.), max(words[i].xy - px, px - words[i].zw)));
-    left *= mix(1., smoothstep(0., edge, away), clearing[i]);
+    left *= mix(1., smoothstep(0., clearing[i].y, away), clearing[i].x);
   }
   if (most * left < .02) {
     colour = vec4(0.);
