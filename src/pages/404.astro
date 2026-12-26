@@ -1,13 +1,20 @@
 ---
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
 import Base from "../layouts/Base.astro";
+import "../styles/lost.css";
 ---
 
-<Base title="Not found · upstreamer" description="There is no page at this address.">
-  <main>
-    <h1>404</h1>
-    <p>
-      There is no page at this address. <a href="/">Go to the front page</a> or{" "}
-      <a href="/docs">read the docs</a>.
+<Base title="not found · upstreamer" description="there is no page at this address.">
+  <Header />
+  <main id="main" class="lost">
+    <canvas data-part="housing" aria-hidden="true"></canvas>
+    <h1>nothing answers here.</h1>
+    <p>no step of this site takes that address, so upstreamer said 404.</p>
+    <p class="links">
+      <a href="/">front page</a>
+      <a href="/docs">docs</a>
     </p>
   </main>
+  <Footer />
 </Base>
