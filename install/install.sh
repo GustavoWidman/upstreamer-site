@@ -1134,6 +1134,8 @@ DynamicUser=yes
 RuntimeDirectory=upstreamer
 RuntimeDirectoryMode=0700
 StateDirectory=upstreamer
+CacheDirectory=upstreamer
+CacheDirectoryMode=0700
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 LimitNOFILE=1048576
@@ -1728,6 +1730,7 @@ files_script() {
 UNIT=/etc/systemd/system/upstreamer.service
 ETC=/etc/upstreamer
 STATE=/var/lib/upstreamer
+CACHE=/var/cache/upstreamer
 SYSTEM_SHARE=/usr/local/share/upstreamer-installer
 LF='
 '
@@ -1795,11 +1798,12 @@ load() {
 # Everything the receipt holds besides scope and the directories:
 #   place                            the directory for the program
 #   version, program, sum, real      the program, its checksum, and the directory it is really in
-#   unit, unit_sum, config, state    the service's files, and whether its state is of this install
+#   unit, unit_sum, config           the service's files
+#   state, cache                     whether its directories of these names are of this install
 #   self, was_self                   the checksum of uninstall.sh, and of the one being replaced
 #   staged, making, was_*            what is going on right now
 #   old, old_*                       the program that the service still runs, until it switched
-KEYS="place version program sum real unit unit_sum config config_sum state self was_self
+KEYS="place version program sum real unit unit_sum config config_sum state cache self was_self
   staged making was_sum was_version old old_sum old_version old_foreign"
 
 receipt_text() {
@@ -1997,7 +2001,7 @@ recover() {
         if ours "$program" "$was_sum"; then sum=$was_sum version=$was_version
         else program='' sum='' real='' version=''; fi
       fi ;;
-    unit) if ! ours "$unit" "$unit_sum"; then unit='' unit_sum='' state=''; fi ;;
+    unit) if ! ours "$unit" "$unit_sum"; then unit='' unit_sum='' state='' cache=''; fi ;;
     config) if ! ours "$config" "$config_sum"; then config='' config_sum=''; fi ;;
   esac
   making='' was_sum='' was_version=''
@@ -2085,6 +2089,9 @@ guard_program() {
   esac
 }
 
+# private_of <directory>: where systemd really has a directory of a service with a user of its own.
+private_of() { printf '%s' "${1%/*}/private/${1##*/}"; }
+
 # add <target>: a new file. What is there already, even a link to nowhere, is never touched.
 add() {
   if there "$1"; then
@@ -2096,7 +2103,8 @@ add() {
   new=$(sum_of "$staged") kind=program
   case $1 in
     "$UNIT") kind=unit unit=$1 unit_sum=$new
-      if ! there "$STATE" && ! there "${STATE%/*}/private/${STATE##*/}"; then state=made; fi ;;
+      if ! there "$STATE" && ! there "$(private_of "$STATE")"; then state=made; fi
+      if ! there "$CACHE" && ! there "$(private_of "$CACHE")"; then cache=made; fi ;;
     "$ETC/config.toml") kind=config config=$1 config_sum=$new ;;
     *) program=$1 sum=$new real=$(physical "${1%/*}") version=$target_version ;;
   esac
@@ -2230,22 +2238,27 @@ goes() {
   else drop "$1" "$2" || stop "could not remove $1." "run this again to finish."; fi
 }
 
-# The config is meant to be edited, so its checksum says nothing. It goes when the installer wrote
-# it and --purge asks for it. The service's state goes when the service made it and all of it is
-# the service's own.
-purge_all() {
-  if [ -n "$config" ] && there "$config"; then
-    if [ "$dry" = yes ]; then say "would remove $config"; else rm -f "$config"; fi
-  fi
-  if [ "$state" != made ]; then return; fi
-  directory=$(physical "$STATE")
-  case $directory in "$STATE" | "${STATE%/*}/private/${STATE##*/}") ;; *) return ;; esac
+# service_dir_goes <directory> <made, if it is of this install>: when all in it is the service's own.
+service_dir_goes() {
+  if [ "$2" != made ]; then return; fi
+  link=$1
+  directory=$(physical "$1")
+  case $directory in "$1" | "$(private_of "$1")") ;; *) return ;; esac
   # shellcheck disable=SC2046 # the fields of a line
   set -- $(ls -ldn "$directory/.")
   if [ -n "$(find "$directory" ! -user "$3" 2>&1 | head -n 1)" ]; then return; fi
   if [ "$dry" = yes ]; then say "would remove $directory"; return; fi
   rm -rf "$directory"
-  if [ -L "$STATE" ]; then rm -f "$STATE"; fi
+  if [ -L "$link" ]; then rm -f "$link"; fi
+}
+
+# The config is meant to be edited, so its checksum says nothing. It goes when the installer wrote
+# it and --purge asks for it.
+purge_all() {
+  if [ -n "$config" ] && there "$config"; then
+    if [ "$dry" = yes ]; then say "would remove $config"; else rm -f "$config"; fi
+  fi
+  service_dir_goes "$STATE" "$state"
 }
 
 remove() {
@@ -2289,6 +2302,8 @@ remove() {
   fi
   goes "$program" "$sum"
   goes "$old" "$old_sum"
+  # it holds copies of what the origins have
+  service_dir_goes "$CACHE" "$cache"
   if [ "$purge" = yes ]; then purge_all; fi
 
   left=
@@ -2297,7 +2312,7 @@ remove() {
     if [ "$dry" = no ]; then empty_dirs; fi
     if [ -d "$ETC" ] && { [ "$purge" = no ] || [ "$dry" = no ]; }; then left=$ETC; fi
     if [ -n "$had_service" ] || [ "$purge" = yes ]; then
-      if [ -L "$STATE" ]; then left="$left $STATE ${STATE%/*}/private/${STATE##*/}"
+      if [ -L "$STATE" ]; then left="$left $STATE $(private_of "$STATE")"
       elif [ -d "$STATE" ]; then left="$left $STATE"; fi
     fi
     if [ "$dry" = yes ] && [ "$purge" = yes ]; then left=; fi

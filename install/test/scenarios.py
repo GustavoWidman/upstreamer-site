@@ -735,6 +735,7 @@ def a_user_sets_up_a_service(box):
 
 UNIT = "/etc/systemd/system/upstreamer.service"
 CONFIG = "/etc/upstreamer/config.toml"
+CACHE = "/var/cache/upstreamer"
 
 
 @service
@@ -768,6 +769,47 @@ def runs_as_a_service(box):
     box.sh(f"echo '# mine' >>{CONFIG}")
     box.install("uninstall", "--purge").ok().never("rm -r")
     box.lacks("/etc/upstreamer", "/var/lib/upstreamer", "/var/lib/private/upstreamer", UNIT)
+
+
+@service
+def keeps_a_cache_on_disk(box):
+    box.install("--service").ok()
+    box.sh(f"""cat >/tmp/origin.toml <<'C'
+version = 1
+listen.http = ["127.0.0.1:8081"]
+[[sites]]
+name = "origin"
+hosts = ["*"]
+routes = [{{ respond.body = "stored" }}]
+C
+systemd-run --unit=origin /usr/local/bin/upstreamer run --config /tmp/origin.toml
+cat >{CONFIG} <<'C'
+version = 1
+cache.path = "{CACHE}"
+[[sites]]
+name = "app"
+hosts = ["*"]
+routes = [{{ proxy = {{ to = "http://127.0.0.1:8081", cache.ttl = "1h" }} }}]
+C
+systemctl reload upstreamer""")
+    stored = "curl -sS http://127.0.0.1/ | grep -qx stored"
+    until(box, stored)
+    # with its origin gone, the page can only come from the disk
+    box.sh("systemctl stop origin; systemctl restart upstreamer")
+    until(box, stored)
+    # as the docs say to empty it
+    box.sh("systemctl stop upstreamer; systemctl clean --what=cache upstreamer; systemctl start upstreamer")
+    until(box, ANSWERS)
+    if box.sh(f"{stored} && echo yes", check=False):
+        raise Failed("the page is still in the cache")
+    box.install("uninstall").ok("upstreamer is removed").never(CACHE)
+    box.lacks(CACHE, "/var/cache/private/upstreamer")
+    box.has(CONFIG)
+    # one that was there before is somebody else's
+    box.sh(f"rm {CONFIG}; mkdir {CACHE}; touch {CACHE}/mine")
+    box.install("--service").ok()
+    box.install("uninstall").ok("upstreamer is removed")
+    box.has(f"{CACHE}/mine")
 
 
 @service
