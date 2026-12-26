@@ -5,6 +5,8 @@ summary: Ask Authelia, oauth2-proxy, or another auth server before a request get
 
 A `forwardAuth` step asks an auth server about each request. If the auth server answers with a 2xx status, the request goes on to the next step. If it answers anything else, the request ends there, and your app never sees it.
 
+For names and passwords without an auth server, [upstreamer can ask itself](/docs/basic-auth).
+
 This config has an app and the login of Authelia, each on a host of its own:
 
 ```toml
