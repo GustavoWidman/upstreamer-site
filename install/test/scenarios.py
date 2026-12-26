@@ -884,10 +884,12 @@ def a_reload_that_does_not_do_it(box):
 
 @service
 def a_unit_deleted_by_hand(box):
-    for reload in ("true", "systemctl daemon-reload"):
-        if reload != "true" and "systemd 255" in box.sh("systemctl --version"):
-            # this version now and then crashes when the unit of a running service is gone
-            continue
+    before, skipped = ["true", "systemctl daemon-reload"], None
+    if box.sh("systemctl --version").startswith("systemd 255 "):
+        # Its process 1 now and then crashes in this very reload, before the uninstaller has a part in it.
+        before.remove("systemctl daemon-reload")
+        skipped = "a daemon-reload while the service runs without its unit, which can crash systemd 255"
+    for reload in before:
         box.install("--service").ok()
         box.sh(f"rm {UNIT}; {reload}; systemctl is-active upstreamer")
         box.install("uninstall").ok("stopped and removed the service")
@@ -897,6 +899,7 @@ def a_unit_deleted_by_hand(box):
     box.install("--service").ok()
     box.sh(f"systemctl stop upstreamer; rm {UNIT}")
     box.install("uninstall").ok("upstreamer is removed").never("stopped")
+    return skipped
 
 
 @service
@@ -1405,10 +1408,11 @@ def main():
 
     def attempt(job):
         name, run, make = job
-        box, begun = None, time.monotonic()
+        box, begun, skipped = None, time.monotonic(), None
         try:
             box = make()
-            run(box)
+            # a scenario returns what it left out, if anything
+            skipped = run(box)
             problem = None
         except Failed as error:
             problem = str(error)
@@ -1418,6 +1422,8 @@ def main():
             if box:
                 box.close()
         print(f"{'FAILED' if problem else 'ok    '} {name} ({time.monotonic() - begun:.0f} s)", flush=True)
+        if skipped:
+            print(f"       skipped: {skipped}", flush=True)
         if problem:
             print("\n".join(f"       {line}" for line in problem.splitlines()), flush=True)
         return problem
