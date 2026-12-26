@@ -1,0 +1,15 @@
+---
+import { INSTALL_COMMAND } from "../lib/site";
+---
+
+<div class="command">
+  <code>{INSTALL_COMMAND}</code>
+  <svg viewBox="0 0 20 20" aria-hidden="true">
+    <path class="sheets" d="M7 7V3.5h9.5V13H13M3.5 7H13v9.5H3.5z"></path>
+    <path class="tick" d="M3.5 10.5l4.2 4.2L16.5 5.5"></path>
+  </svg>
+  <span class="said" aria-hidden="true">
+    <code>copied. now paste it in a shell</code>
+  </span>
+  <button type="button" data-copy={INSTALL_COMMAND} aria-label="copy the install command"></button>
+</div>

@@ -1,15 +1,18 @@
 ---
+import Footer from "../components/Footer.astro";
+import Header from "../components/Header.astro";
+import InstallCommand from "../components/InstallCommand.astro";
 import Base from "../layouts/Base.astro";
-import { INSTALL_COMMAND } from "../lib/site";
 ---
 
 <Base
   title="upstreamer"
   description="A reverse proxy and web server in one program, set up with one small file."
 >
-  <main>
+  <Header />
+  <main id="main" style="padding: 120px var(--side)">
     <h1>upstreamer</h1>
-    <pre><code>{INSTALL_COMMAND}</code></pre>
-    <a href="/docs">Docs</a>
+    <InstallCommand />
   </main>
+  <Footer />
 </Base>

@@ -1,5 +1,8 @@
 ---
+import mono from "../fonts/iosevka-500.woff2?url";
+import sans from "../fonts/special-gothic.woff2?url";
 import { SITE_URL } from "../lib/site";
+import "../styles/site.css";
 
 interface Props {
   title: string;
@@ -18,6 +21,9 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), SITE_URL).
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    <meta name="theme-color" content="#0f2622" />
+    <link rel="preload" href={sans} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={mono} as="font" type="font/woff2" crossorigin />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta property="og:type" content="website" />
@@ -29,5 +35,8 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), SITE_URL).
   </head>
   <body>
     <slot />
+    <script>
+      import "../scripts/copy";
+    </script>
   </body>
 </html>
