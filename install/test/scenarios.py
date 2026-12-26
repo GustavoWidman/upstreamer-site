@@ -140,8 +140,8 @@ def dry_run_changes_nothing(box):
     nothing_left(box)
     box.install("--version", "0.13.0").ok()
     before = box.tree()
-    box.install("--dry-run").ok("mv -f")
-    box.install("uninstall", "--dry-run").ok("rm -rf", "nothing was changed")
+    box.install("--dry-run").ok("sh files.sh replace")
+    box.install("uninstall", "--dry-run").ok("would remove", "nothing was changed")
     if box.tree() != before:
         raise Failed("a dry run changed something")
 
@@ -185,7 +185,7 @@ def other_machines_are_told(box):
 @home
 def places_that_need_root(box):
     box.install("--to", "/usr/nowhere").fails("writing to /usr/nowhere needs root")
-    box.install("--to", "/usr/nowhere", "--dry-run").ok("install -m 755 upstreamer /usr/nowhere/.upstreamer.new")
+    box.install("--to", "/usr/nowhere", "--dry-run").ok("sh files.sh add /usr/nowhere/upstreamer")
     nothing_left(box)
 
 
@@ -336,14 +336,171 @@ def an_interrupt_leaves_nothing(box):
     nothing_left(box)
 
 
-@home
-def survives_being_killed_before_any_step(box):
-    killed_anywhere(box, "KILL_BEFORE")
+def in_parts(register, parts, *args):
+    """Being killed before or after any step, with the steps shared out over a few scenarios."""
+    for when in ("before", "after"):
+        for part in range(1, parts + 1):
+
+            def run(box, when=when, part=part):
+                killed_anywhere(box, f"KILL_{when.upper()}", *args, first=part, every=parts)
+
+            run.__name__ = f"survives_being_killed_{when}_any_step_{part}_of_{parts}"
+            register(run)
+
+
+in_parts(home, 3)
 
 
 @home
-def survives_being_killed_after_any_step(box):
-    killed_anywhere(box, "KILL_AFTER")
+def says_why_a_release_cannot_be_had(box):
+    for host, text in {
+        "portal": "a web page came back instead. a network that wants you to sign in",
+        "portal-for-files": "a web page came back instead of the checksums of 0.13.1",
+        "unreadable": "the list of checksums of 0.13.1 can't be read",
+        "unlisted": "release 0.13.1 has no list of checksums",
+        "elsewhere": "release 0.13.1 has no program for",
+    }.items():
+        box.install(host=host).fails(text)
+    box.install("--version", "0.13.0", host="portal").fails("instead of the checksums of 0.13.0")
+    nothing_left(box)
+
+
+# --- what is not its own ---------------------------------------------------------------------
+
+
+@home
+def removes_only_what_it_made(box):
+    program, uninstaller = f"{box.bin}/upstreamer", f"{box.share}/uninstall.sh"
+    edits = {
+        # the receipt was edited to name a directory of the user, or a file
+        "is no program that the installer makes": ('sed -i.b "s|^program=.*|program=$HOME/mine|" "$2/receipt"', "mine"),
+        "is no program": ('sed -i.b "s|^program=.*|program=$HOME/mine/letter|" "$2/receipt"', "mine/letter"),
+        "is named as a directory": ('mkdir "$HOME/empty"; echo "dir=$HOME/empty" >>"$2/receipt"', "empty"),
+        "is not the receipt of this place": ('sed -i.b "s|^scope=.*|scope=system|" "$2/receipt"', "mine/letter"),
+        # the program is another one now, or its directory leads elsewhere
+        "was changed or replaced": ('echo "my own build" >"$1"', ".local/bin/upstreamer"),
+        "leads elsewhere": (
+            'mkdir "$HOME/other"; cp "$1" "$HOME/other"; mv "${1%/*}" "$HOME/moved"; ln -s "$HOME/other" "${1%/*}"',
+            "other/upstreamer",
+        ),
+    }
+    for text, (edit, kept) in edits.items():
+        box.install().ok()
+        box.sh('mkdir -p "$HOME/mine"; echo hi >"$HOME/mine/letter"')
+        box.sh(edit, program, box.share)
+        before = box.tree()
+        # it takes the program it finds itself for one that is not its own when the receipt names another
+        said = box.install("uninstall").fails().output
+        if text not in said and "did not install" not in said:
+            raise Failed(f"it did not say {text!r}:\n{said}")
+        said = box.sh('sh "$1"; echo "ended with $?"', uninstaller)
+        if text not in said or "ended with 1" not in said:
+            raise Failed(f"the uninstaller did not say {text!r}:\n{said}")
+        box.has(f"{box.home}/{kept}", f"{box.home}/mine/letter")
+        if box.tree() != before:
+            raise Failed(f"{text}: something was changed:\n{box.tree()}")
+        box.sh('rm -r "$HOME/.local" "$HOME/mine"; for d in empty other moved; do rm -rf "$HOME/$d"; done')
+
+
+@home
+def keeps_files_with_names_like_its_own(box):
+    box.sh('mkdir -p "$1"; for n in new old; do echo "$n" >"$1/.upstreamer.$n"; done', box.bin)
+    box.install("--version", "0.13.0").ok()
+    box.install().ok("moving it to")
+    box.install("uninstall").ok("upstreamer is removed")
+    if box.sh('cat "$1/.upstreamer.new" "$1/.upstreamer.old"; ls -A "$1" | wc -l', box.bin).split() != ["new", "old", "2"]:
+        raise Failed("the user's files were changed")
+
+
+@home
+def one_that_fails_leaves_the_other_alone(box):
+    """Two begin on an empty machine. One is done while the other downloads what will not run."""
+    loser = {}
+    thread = threading.Thread(target=lambda: loser.update(said=box.install(host="slow-broken")))
+    thread.start()
+    time.sleep(1.5)
+    box.install().ok("0.13.1 is installed")
+    thread.join()
+    loser["said"].fails("does not run on this machine")
+    box.is_version("0.13.1", f"{box.bin}/upstreamer")
+    box.has(f"{box.share}/receipt", f"{box.share}/uninstall.sh")
+    no_staging(box, box.home)
+
+
+@home
+def only_one_changes_things_at_a_time(box):
+    # the first stops in the middle, for as long as the file "wait" is there
+    waits = f"{box.home}/waits"
+    box.sh("""mkdir "$1"; touch "$HOME/wait"
+printf '#!/bin/sh\ntouch "$HOME/there"; while [ -e "$HOME/wait" ]; do sleep 0.1; done; PATH=%s exec ln "$@"\n' "$PATH" >"$1/ln"
+chmod +x "$1/ln" """, waits)  # fmt: skip
+    first = {}
+    thread = threading.Thread(target=lambda: first.update(said=box.install(path=f"{waits}:{box.path}")))
+    thread.start()
+    box.sh('n=0; while [ ! -e "$HOME/there" ] && [ $n -lt 300 ]; do sleep 0.1; n=$((n + 1)); done')
+    try:
+        for args in ([], ["--version", "0.13.0"], ["uninstall"]):
+            box.install(*args).fails("the installer is already at work here, as process")
+    finally:
+        box.sh('rm "$HOME/wait"')
+        thread.join()
+    first["said"].ok("0.13.1 is installed")
+    box.is_version("0.13.1", f"{box.bin}/upstreamer")
+    # one that is gone, or whose number another process has by now, holds nothing up
+    for holder in ("gone 999999 then", "gone 1 then", ""):
+        box.sh(f'echo "{holder}" >"$1/lock"', box.share)
+        box.install("--version", "0.13.0").ok("0.13.0 is")
+    box.install("uninstall").ok("upstreamer is removed")
+    nothing_left(box)
+
+
+@home
+def a_loose_umask_opens_nothing(box):
+    box.install(before="umask 000; ").ok()
+    if loose := box.sh('find "$HOME/.local" -perm -002 ! -type l'):
+        raise Failed(f"everybody may write to {loose}")
+
+
+@home
+def does_not_run_what_others_can_change(box):
+    program = f"{box.bin}/upstreamer"
+    box.sh("""mkdir -p "$1"; printf '#!/bin/sh\ntouch "%s/ran"; echo upstreamer 0.13.9\n' "$HOME" >"$1/upstreamer"
+chmod 755 "$1/upstreamer"; chmod 777 "$1" """, box.bin)  # fmt: skip
+    ran = f"{box.home}/ran"
+    box.install("--dry-run").fails("a build that is no release")
+    box.install("update", "--dry-run").ok("moving it to 0.13.1")
+    box.play(("version unknown", ""), ("update to 0.13.1", "q")).ok("nothing was changed")
+    box.lacks(ran)
+    box.sh('chmod 755 "$1"; chmod 777 "$1/upstreamer"', box.bin)
+    box.play(("version unknown", ""), ("leave it", "q")).ok("nothing was changed")
+    box.lacks(ran)
+    # nobody else can change it: then it is asked
+    box.sh('chmod 755 "$1"', program)
+    box.play(("upstreamer 0.13.9", ""), ("leave it", "q")).ok("nothing was changed")
+    box.has(ran)
+
+
+@home
+def without_a_home(box):
+    # podman would fill in one that is empty
+    box.install(before="unset HOME; ").fails("an install for one user needs a home", "/usr/local/bin").never("//.local")
+    box.install(before="HOME=/no/such/place; ").fails("an install for one user needs a home")
+    nothing_left(box)
+
+
+@home
+def paths_it_prints_can_be_typed(box):
+    place = f"{box.home}/it's $HERE/bin"
+    said = box.install("--to", place, env={"SHELL": "/bin/ash"}).ok("is not in your PATH")
+    lines = [line.strip() for line in said.output.splitlines()]
+    [remove] = [line.removeprefix("to remove it: ") for line in lines if line.startswith("to remove it: ")]
+    [fix] = [line for line in lines if line.endswith(">> ~/.profile")]
+    [example] = [line.split(" > ")[0] for line in lines if " example > " in line]
+    box.sh(example)
+    if box.sh(f'{fix}; . ~/.profile; command -v upstreamer') != f"{place}/upstreamer":
+        raise Failed(f"this did not add it to PATH: {fix}")
+    box.sh(remove)
+    box.lacks(place, box.share)
 
 
 def the_real_releases(box):
@@ -378,9 +535,44 @@ def root_installs_for_everyone(box):
     box.install("uninstall").ok("your config and certificates were kept", "rm -r /etc/upstreamer")
     box.has("/etc/upstreamer/config.toml", "/usr/local/bin")
     box.lacks("/usr/local/bin/upstreamer", box.share)
-    box.install("uninstall", "--purge").ok("upstreamer is removed")
-    box.lacks("/etc/upstreamer")
-    box.install("uninstall", "--purge").ok("nothing to remove")
+    # nothing is left that says whose the config is
+    box.install("uninstall", "--purge").ok("nothing to remove", "rm -r /etc/upstreamer")
+    box.has("/etc/upstreamer/config.toml")
+
+
+@machine
+def root_leaves_no_door_open(box):
+    box.install(before="umask 000; ").ok()
+    loose = "find /usr/local /etc -perm -002 ! -type l ! -perm -1000"
+    if found := box.sh(loose):
+        raise Failed(f"everybody may write to {found}")
+    box.install("uninstall").ok()
+    for place in ("/usr/local/bin", "/usr/local/share", "/usr/local"):
+        box.sh('chmod o+w "$1"', place)
+        box.install().fails("everybody on this machine may write to", "chmod o-w")
+        box.lacks("/usr/local/bin/upstreamer", box.share)
+        box.sh('chmod o-w "$1"', place)
+
+
+@machine
+def root_does_not_run_a_program_of_someone_else(box):
+    box.sh("""printf '#!/bin/sh\ntouch /tmp/ran; echo upstreamer 0.13.9\n' >/usr/local/bin/upstreamer
+chmod 755 /usr/local/bin/upstreamer; chown 1234 /usr/local/bin/upstreamer""")
+    box.install("--dry-run").fails("a build that is no release")
+    box.play(("version unknown", ""), ("leave it", "q")).ok("nothing was changed")
+    box.lacks("/tmp/ran")
+    # nor takes its word from a receipt that somebody else wrote
+    box.sh("rm /usr/local/bin/upstreamer")
+    box.install().ok()
+    box.sh('chown 1234 "$1/receipt"', box.share)
+    box.install("uninstall").fails("can be changed by others than root")
+    box.has("/usr/local/bin/upstreamer")
+
+
+@machine
+def root_without_a_home(box):
+    box.install(before="unset HOME; ").ok("installed in /usr/local/bin").never("//.local")
+    box.install("uninstall", before="unset HOME; ").ok("upstreamer is removed")
 
 
 @sudoer
@@ -390,20 +582,20 @@ def sudo_is_asked_for_when_it_is_needed(box):
     result = box.play(
         ("for everyone, in /usr/local/bin", ["2", ENTER]), ("password", "swim\r"), host="older", save="install-sudo"
     )
-    result.ok("/usr/local/bin belongs to root", "sudo install -m 755", "upstreamer 0.13.0 is installed in /usr/local/bin")
+    result.ok("/usr/local/bin belongs to root", "sudo sh files.sh add /usr/local/bin/upstreamer", "upstreamer 0.13.0 is installed in /usr/local/bin")
     if box.sh("stat -c %U /usr/local/bin/upstreamer") != "root":
         raise Failed("the program does not belong to root")
     # the wrong password three times
     result = box.play(
         ("update to 0.13.1", ENTER), *[("password", "sink\r")] * 3, save="sudo-refused"
     )
-    result.fails("this did not work: install")
+    result.fails("this did not work: sudo sh files.sh begin")
     box.is_version("0.13.0", "/usr/local/bin/upstreamer")
     box.play(("another version", ["3", ENTER]), ("?", ENTER), ("password", "swim\r")).ok("upstreamer is removed")
     box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
     # and without a password there is nothing to ask
     box.sh("echo 'visitor ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/visitor", root=True)
-    box.install().ok("sudo install", "installed in /usr/local/bin")
+    box.install().ok("sudo sh files.sh add", "installed in /usr/local/bin")
     box.sh("sh /usr/local/share/upstreamer-installer/uninstall.sh")
     box.lacks("/usr/local/bin/upstreamer", "/usr/local/share/upstreamer-installer")
 
@@ -438,7 +630,7 @@ def runs_as_a_service(box):
         box.install("--version", "0.13.0").ok("downgrade", "handed its sockets")
     if running(box) != "0.13.0":
         raise Failed("the service did not go back")
-    box.lacks("/usr/local/bin/.upstreamer.old", "/usr/local/bin/.upstreamer.new")
+    no_staging(box, "/usr/local/bin")
     box.install("uninstall").ok("stopped and removed the service", "were kept")
     box.has(CONFIG)
     box.lacks(UNIT, "/usr/local/bin/upstreamer", box.share)
@@ -447,7 +639,12 @@ def runs_as_a_service(box):
     box.sh(f"echo '# mine' >>{CONFIG}")
     box.install("--service").ok("keeping the config", "the service runs")
     box.sh(f"grep -q '# mine' {CONFIG}")
-    box.install("uninstall", "--purge").ok()
+    # that config is not of this install, so it is only told how to delete it
+    box.install("uninstall", "--purge").ok("rm -r /etc/upstreamer")
+    box.sh(f"grep -q '# mine' {CONFIG}; rm -r /etc/upstreamer; rm -rf /var/lib/upstreamer /var/lib/private/upstreamer")
+    box.install("--service").ok("answers on port 80")
+    box.sh(f"echo '# mine' >>{CONFIG}")
+    box.install("uninstall", "--purge").ok().never("rm -r")
     box.lacks("/etc/upstreamer", "/var/lib/upstreamer", "/var/lib/private/upstreamer", UNIT)
 
 
@@ -507,12 +704,12 @@ ExecReload=/usr/local/bin/upstreamer reload --reload-socket %t/upstreamer/reload
 RuntimeDirectory=upstreamer
 C
 systemctl daemon-reload; systemctl start upstreamer; sleep 1""")
-    box.install("uninstall").fails("this script did not install /usr/local/bin/upstreamer", f"sudo rm {UNIT}")
+    box.install("uninstall").fails("this script did not install /usr/local/bin/upstreamer", f"rm {UNIT}")
     with Visitors(box):
         box.install().ok("upstreamer 0.13.0 is in", "handed its sockets to 0.13.1")
     if running(box) != "0.13.1":
         raise Failed("the service still runs the old program")
-    box.install("uninstall").fails("a service that the installer did not make", f"sudo rm {UNIT}")
+    box.install("uninstall").fails("a service that the installer did not make", f"rm {UNIT}")
     box.has("/usr/local/bin/upstreamer", box.share, UNIT)
     box.sh(f"systemctl disable --now upstreamer; rm {UNIT}; systemctl daemon-reload")
     box.install("uninstall").ok("upstreamer is removed")
@@ -534,14 +731,162 @@ systemctl daemon-reload; systemctl start upstreamer""")
     box.sh("systemctl is-active upstreamer")
 
 
-@service
-def service_survives_a_kill_before_any_step(box):
-    killed_anywhere(box, "KILL_BEFORE", "--service")
+in_parts(service, 3, "--service")
+
+
+FOREIGN = f"""cat >{UNIT} <<'C'
+[Service]
+ExecStart=/usr/bin/sleep 1000
+C
+systemctl daemon-reload; systemctl start upstreamer"""
 
 
 @service
-def service_survives_a_kill_after_any_step(box):
-    killed_anywhere(box, "KILL_AFTER", "--service")
+def a_failed_lookup_claims_no_service(box):
+    box.sh(FOREIGN)
+    box.sh("""mkdir /tmp/fails; cat >/tmp/fails/systemctl <<'C'
+#!/bin/sh
+[ "$1" != show ] || { echo "Failed to connect to bus" >&2; exit 1; }
+PATH=/usr/bin:/bin exec systemctl "$@"
+C
+chmod +x /tmp/fails/systemctl""")
+    path = f"/tmp/fails:{box.path}"
+    box.install("--service", path=path).fails("systemd did not say", "Failed to connect to bus")
+    box.install(path=path).fails("nothing was changed")
+    box.lacks("/usr/local/bin/upstreamer", box.share)
+    box.install("--no-service").ok()
+    box.install("uninstall", path=path).fails("systemd did not say")
+    box.has("/usr/local/bin/upstreamer", UNIT)
+    box.sh("systemctl is-active upstreamer && grep -q sleep " + UNIT)
+
+
+@service
+def a_unit_that_is_there_is_kept(box):
+    # a link to nowhere, which systemd does not find
+    box.sh(f"ln -s /srv/not-mounted-yet {UNIT}")
+    box.install("--service").fails()
+    if box.sh(f"readlink {UNIT}") != "/srv/not-mounted-yet":
+        raise Failed("the link was replaced")
+    box.install("uninstall").ok()
+    box.has(UNIT)
+    box.sh(f"rm {UNIT}")
+    # one of the installer, with a change
+    box.install("--service").ok()
+    box.sh(f"echo '# mine' >>{UNIT}")
+    box.install("uninstall").fails(f"{UNIT} was changed or replaced")
+    box.sh(f"grep -q '# mine' {UNIT}; systemctl daemon-reload; systemctl is-active upstreamer")
+    box.has("/usr/local/bin/upstreamer")
+
+
+@service
+def a_config_that_is_there_is_kept(box):
+    box.sh(f"mkdir /etc/upstreamer; ln -s /srv/not-mounted-yet {CONFIG}")
+    box.install("--service").fails("does not accept the config")
+    if box.sh(f"readlink {CONFIG}; ls -A /etc/upstreamer").split() != ["/srv/not-mounted-yet", "config.toml"]:
+        raise Failed("the link was replaced")
+    box.lacks(UNIT, "/srv/not-mounted-yet")
+
+
+@doer
+def a_config_only_root_can_see_is_kept(box):
+    mine = "version = 1\n[[sites]]\nname = 'mine'\nhosts = ['*']\nroutes = [{ respond.body = 'mine' }]"
+    box.sh(f'mkdir -m 700 /etc/upstreamer; echo "$1" >{CONFIG}', mine, root=True)
+    # whether the service may read it is up to whoever wrote it
+    said = box.install("--service").output
+    if "keeping the config" not in said or box.sh(f"cat {CONFIG}", root=True) != mine:
+        raise Failed(f"the config was not kept:\n{said}")
+
+
+@service
+def purge_leaves_what_it_did_not_make(box):
+    box.install("--service").ok()
+    box.sh("echo secret >/etc/upstreamer/key.pem")
+    box.install("uninstall", "--purge").ok("rm -r /etc/upstreamer")
+    box.has("/etc/upstreamer/key.pem")
+    box.lacks(CONFIG, UNIT, "/usr/local/bin/upstreamer")
+    # the program was here before the service, and stays
+    box.sh(f"curl -fsSo /usr/local/bin/upstreamer {box.host}/ok/releases/download/v0.13.1/upstreamer-x86_64-linux; chmod 755 /usr/local/bin/upstreamer")
+    box.install("--service").ok("already in", "the service runs")
+    box.install("uninstall").ok("stopped and removed the service", "/usr/local/bin/upstreamer stays")
+    box.has("/usr/local/bin/upstreamer")
+    box.lacks(UNIT, box.share)
+
+
+@service
+def a_full_disk_leaves_all_or_nothing(box):
+    """With every size of what holds the temporary files, and then of what holds the receipt."""
+    said = box.sh("""mkdir /small
+bad() { echo "$where of $size KB: $1"; cat /tmp/said; exit 1; }
+installer() { cat /install.sh | TMPDIR=$tmp UPSTREAMER_TEST_RELEASES=$1 sh -s -- $2 >/tmp/said 2>&1; }
+done=0 failed=0
+for size in $(seq 292 4 392); do
+  where=/small tmp=/small
+  mount -t tmpfs -o size=${size}k tmpfs /small
+  if installer "$1/future" --no-service; then
+    done=$((done + 1))
+    case $(tail -n 1 /usr/local/share/upstreamer-installer/uninstall.sh) in "{ "*"; }") ;; *) bad "the uninstaller is cut" ;; esac
+    grep -q '^program=' /usr/local/share/upstreamer-installer/receipt || bad "the receipt is cut"
+    umount /small
+    sh /usr/local/share/upstreamer-installer/uninstall.sh >/tmp/said || bad "could not remove it"
+  else
+    failed=$((failed + 1))
+    umount /small
+  fi
+  [ ! -e /usr/local/share/upstreamer-installer ] && [ ! -e /usr/local/bin/upstreamer ] || bad "something was left"
+done
+[ $done -gt 0 ] && [ $failed -gt 0 ] || bad "$done went well and $failed did not"
+done=0 failed=0 tmp=/tmp
+for size in $(seq 4 4 60); do
+  where=/usr/local/share
+  mount -t tmpfs -o size=${size}k,mode=755 tmpfs /usr/local/share
+  if installer "$1/future" --no-service; then
+    done=$((done + 1)); sh /usr/local/share/upstreamer-installer/uninstall.sh >/tmp/said || bad "could not remove it"
+  else failed=$((failed + 1)); fi
+  [ -z "$(ls -A /usr/local/share)" ] && [ ! -e /usr/local/bin/upstreamer ] || bad "something was left: $(find /usr/local)"
+  umount /usr/local/share
+done
+[ $done -gt 0 ] && [ $failed -gt 0 ] || bad "$done went well and $failed did not"
+echo fine""", box.host, patience=600)
+    if not said.endswith("fine"):
+        raise Failed(said)
+
+
+@service
+def leaving_at_the_restart_question_goes_back(box):
+    box.install("--service").ok()
+    with Visitors(box):
+        result = box.play(("the newest version is 0.16.0", ENTER), ("can't switch", CTRL_C), host="stays", save="wizard-ctrl-c")
+    result.ended(130)
+    box.is_version("0.13.1", "/usr/local/bin/upstreamer")
+    no_staging(box, "/usr/local")
+    result.ended(130, "0.13.1 is back in place, and it never stopped serving")
+    box.sh("systemctl reload upstreamer")
+
+
+@service
+def an_unfinished_update_is_said_first(box):
+    box.install("--service", host="older").ok()
+    # the machine goes down before the service was told
+    box.sh("""mkdir /tmp/dies; cat >/tmp/dies/systemctl <<'C'
+#!/bin/sh
+[ "$1" != reload ] || { kill -9 $PPID; exit 1; }
+PATH=/usr/bin:/bin exec systemctl "$@"
+C
+chmod +x /tmp/dies/systemctl""")
+    box.install(path=f"/tmp/dies:{box.path}").ended(137)
+    if running(box) != "0.13.0":
+        raise Failed("the service switched")
+    result = box.play(("the last update did not finish: the service still runs 0.13.0", ""), ("finish the update to 0.13.1", ENTER),
+                      save="wizard-unfinished")  # fmt: skip
+    result.ok("handed its sockets to 0.13.1")
+    if running(box) != "0.13.1":
+        raise Failed("the service did not switch")
+    no_staging(box, "/usr/local")
+    # and without anybody to ask
+    box.install("--version", "0.13.0", path=f"/tmp/dies:{box.path}").ended(137)
+    box.install("--version", "0.13.0").ok("the last update did not finish", "handed its sockets to 0.13.0")
+    if running(box) != "0.13.0":
+        raise Failed("the service did not switch")
 
 
 @service
@@ -561,6 +906,7 @@ def the_wizard_with_a_service(box):
     )
     result.ok("were kept")
     box.has(CONFIG)
+    box.sh("rm -r /etc/upstreamer")
     box.install("--service").ok()
     box.play(("it is the newest version", ["j", ENTER]), ("?", ["2", ENTER])).ok("is removed")
     box.lacks("/etc/upstreamer", UNIT)
@@ -577,6 +923,11 @@ def nothing_left(box):
     box.lacks(box.bin, box.share)
     left = [line for line in box.tree().splitlines() if "/tmp." in line or ".upstreamer" in line]
     if left:
+        raise Failed(f"left behind: {left}")
+
+
+def no_staging(box, place):
+    if left := box.sh('find "$1" -name ".upstreamer*"', place, root=True):
         raise Failed(f"left behind: {left}")
 
 
@@ -620,41 +971,42 @@ class Visitors:
             raise Failed(f"{bad} of {count} requests failed: {why}")
 
 
-# Stands in for a command that changes something, and kills the installer just before or after the
-# nth of them.
+# Stands in for a command that changes something. Just before or after the nth of them the installer
+# and what it started are killed, as when the power goes.
 KILLER = """#!/bin/sh
 case "${0##*/} $1" in "systemctl show" | "systemctl is-active") PATH=$REAL_PATH exec systemctl "$@" ;; esac
 n=$(($(cat "$COUNT") + 1)); echo $n >"$COUNT"
-[ "$n" != "$KILL_BEFORE" ] || { kill -9 $PPID; exit 1; }
+[ "$n" != "$KILL_BEFORE" ] || { kill -9 $PPID $(cat "$COUNT.installer"); exit 1; }
 PATH=$REAL_PATH "${0##*/}" "$@"; s=$?
-[ "$n" != "$KILL_AFTER" ] || kill -9 $PPID
+[ "$n" != "$KILL_AFTER" ] || kill -9 $PPID $(cat "$COUNT.installer")
 exit $s
 """
 
 # Whatever command a run dies at, the next one ends where an undisturbed one would. One script does
-# all of it, since entering a container hundreds of times takes minutes.
+# all of it, since entering a container hundreds of times takes minutes. It does every $EVERY-th
+# step from $FIRST on, so the steps can be shared out.
 KILLS = """
 program=$1 share=$2 killer=$3 old=$4 new=$5; shift 5
 export COUNT="$HOME/count" REAL_PATH="$PATH"
 mkdir "$HOME/killers"
-for c in mkdir install mv ln rm systemctl; do
+for c in mkdir mv ln rm rmdir chmod systemctl; do
   printf %s "$killer" >"$HOME/killers/$c"; chmod +x "$HOME/killers/$c"
 done
 sum() { { sha256sum <"$1" || shasum -a 256 <"$1"; } 2>/dev/null | cut -d ' ' -f 1; }
-bad() { echo "killed $KILL at step $n: $1"; cat "$HOME/said"; exit 1; }
+bad() { echo "killed $KILL at step $n: $1"; cat "$HOME/said"; cat "$share/receipt"; exit 1; }
 installer() { cat "$INSTALLER" | $SHELL_UNDER_TEST -s -- "$@" >"$HOME/said" 2>&1; }
 # to the end, or until it is killed
 dies() {
   echo 0 >"$COUNT"
-  cat "$INSTALLER" | env "PATH=$HOME/killers:$PATH" "$KILL=$n" $SHELL_UNDER_TEST -s -- "$@" >"$HOME/said" 2>&1
+  cat "$INSTALLER" | env "PATH=$HOME/killers:$PATH" "$KILL=$n" \
+    sh -c 'echo $$ >"$COUNT.installer"; exec $SHELL_UNDER_TEST -s -- "$@"' sh "$@" >"$HOME/said" 2>&1
   [ $? = 137 ]
 }
 clean() {
-  for f in "${program%/*}/.upstreamer.new" "${program%/*}/.upstreamer.old"; do
-    [ ! -e "$f" ] || bad "$f was left"
-  done
+  left=$(find "${program%/*}" "$share" -name '.upstreamer*' -o -name lock -o -name '*.next' 2>/dev/null)
+  [ -z "$left" ] || bad "$left was left"
 }
-n=1
+n=$FIRST
 while :; do
   # an update that dies, and the next run
   installer "$@" --version 0.13.0 || bad "0.13.0 did not install"
@@ -667,8 +1019,10 @@ while :; do
     pid=$(systemctl show -p MainPID upstreamer)
     [ "$(sum "/proc/${pid#MainPID=}/exe")" = "$new" ] || bad "the service does not run 0.13.1"
   fi
-  # a first install that dies, and an uninstall over what it left
+  # a removal that dies, and the next one
+  if dies uninstall; then died=yes; fi
   installer uninstall || bad "could not uninstall"
+  # a first install that dies, and an uninstall over what it left
   if dies "$@"; then died=yes; fi
   installer uninstall || bad "could not uninstall what was left"
   clean
@@ -676,18 +1030,18 @@ while :; do
     [ ! -e "$f" ] || bad "$f was left"
   done
   [ $died = yes ] || break
-  n=$((n + 1))
+  n=$((n + EVERY))
 done
-echo "$((n - 1)) steps"
+echo "$n steps"
 """
 
 
-def killed_anywhere(box, when, *args):
+def killed_anywhere(box, when, *args, first=1, every=1):
     sums = {}
     for version in ("0.13.0", "0.13.1"):
         [name] = [path.name for path in (stand_in.Host.releases / version).iterdir() if path.name != "SHA256SUMS"]
         sums[version] = hashlib.sha256((stand_in.Host.releases / version / name).read_bytes()).hexdigest()
-    settings = box.settings("ok", {"KILL": when}, None, None)
+    settings = box.settings("ok", {"KILL": when, "FIRST": first, "EVERY": every}, None, None)
     exports = " ".join(f"{key}='{value}'" for key, value in settings.items() if value)
     said = box.sh(
         f"{installer_of(box)} export INSTALLER {exports}; {KILLS}",
@@ -734,6 +1088,8 @@ def containers(server, engine, tools):
 
     def job(run, image, lacks, **options):
         kind = "systemd " if options.get("init") else ""
+        if kind and "killed" in run.__name__:
+            kind = "interrupted "
         paths = [str(Path(tools, tool)) for tool in lacks]
         return (
             f"{kind}{image.split('/')[-1]}: {run.__name__}",
@@ -749,7 +1105,9 @@ def containers(server, engine, tools):
     setup = "echo visitor:swim | chpasswd; usermod -aG wheel visitor"
     yield from (job(run, fedora, [], user="visitor", setup=setup) for run in SUDOER)
     for image, (init, lacks) in SYSTEMD.items():
-        yield from (job(run, image, lacks, init=init) for run in SERVICE)
+        # one with dash and the newest unit types, one with bash and none of them
+        runs = SERVICE if "archlinux" not in image else [run for run in SERVICE if "killed" not in run.__name__]
+        yield from (job(run, image, lacks, init=init) for run in runs)
     setup = "chmod 4755 /usr/bin/doas; echo 'permit nopass visitor' | tee /etc/doas.conf >/etc/doasrc"
     init, lacks = SYSTEMD[ubuntu]
     yield from (job(run, ubuntu, [*lacks, "doas"], init=init, user="visitor", setup=setup) for run in DOER)

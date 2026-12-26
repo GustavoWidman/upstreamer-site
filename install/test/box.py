@@ -72,10 +72,10 @@ class Box:
     host = ""
     user = None
 
-    def install(self, *args, host="ok", env=None, path=None, shell=None):
-        """Runs the installer with no terminal."""
+    def install(self, *args, host="ok", env=None, path=None, shell=None, before=""):
+        """Runs the installer with no terminal, in a shell that did `before` first."""
         done = subprocess.run(
-            self.command(["sh", "-c", PIPE, "sh", *args], self.settings(host, env, path, shell), False),
+            self.command(["sh", "-c", before + PIPE, "sh", *args], self.settings(host, env, path, shell), False),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

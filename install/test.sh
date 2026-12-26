@@ -1,7 +1,7 @@
 #!/bin/sh
 # Tests install.sh. With no argument, everything that runs on this machine:
 #
-#   lint     shellcheck, over the installer and the uninstaller inside it
+#   lint     shellcheck, over the installer and the files.sh inside it
 #   here     the scenarios that stay inside a home, each in a throwaway one, in every shell here
 #   github   one install, update and removal of the real releases, from github
 #
@@ -17,10 +17,10 @@ cd "$(dirname "$0")"
 export PYTHONDONTWRITEBYTECODE=1
 
 lint() {
-  uninstaller=$(mktemp)
-  sed -n "/<<'UNINSTALLER'\$/,/^UNINSTALLER\$/{//!p;}" install.sh >"$uninstaller"
-  shellcheck --shell=sh install.sh "$uninstaller" test.sh
-  rm "$uninstaller"
+  files=$(mktemp)
+  sed -n "/<<'FILES'\$/,/^FILES\$/{//!p;}" install.sh >"$files"
+  shellcheck --shell=sh install.sh "$files" test.sh
+  rm "$files"
   echo "shellcheck has nothing to say"
 }
 
@@ -70,7 +70,13 @@ elsewhere() {
   [ "$failed" = 0 ]
 }
 
-linux() { elsewhere distributions systemd; }
+# two virtual machines at a time, which leaves the builder usable
+linux() {
+  linux=0
+  elsewhere distributions systemd || linux=1
+  elsewhere interrupted || linux=1
+  return "$linux"
+}
 arm() { elsewhere arm; }
 
 if [ $# = 0 ]; then set -- lint here github; fi

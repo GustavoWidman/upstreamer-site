@@ -114,7 +114,7 @@ let
             "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && set -o pipefail && "
             "SCREENS=/tmp/screens JOBS=5 python3 ${install}/test/scenarios.py ${releases} "
             "--containers podman ${tools} ${only} 2>&1 | tee /tmp/log >/dev/console",
-            timeout=1500,
+            timeout=2400,
         )
         # a failure is in the result too, with its log, so it can be read there
         machine.succeed(f"echo {status} >/tmp/status")
@@ -126,6 +126,8 @@ in
 {
   distributions = vm "distributions" distributions "debian: ubuntu: fedora: alpine: archlinux:";
   systemd = vm "systemd" withSystemd "systemd";
+  # the same service, with the installer killed at every step
+  interrupted = vm "interrupted" (lib.take 2 withSystemd) "interrupted";
 
   # 64-bit arm, without a virtual machine: the scenarios that stay in a home, in nix's own sandbox.
   arm =
