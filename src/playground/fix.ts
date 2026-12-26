@@ -2,7 +2,8 @@
 import type { Diagnostic } from "./engine-types";
 
 export interface Fix {
-  /** Where in its line the wrong name is, from 1. */
+  /** Where the wrong name is, both from 1. */
+  line: number;
   column: number;
   wrong: string;
   right: string;
@@ -26,18 +27,39 @@ function distance(a: string, b: string): number {
   return rows[a.length]![b.length]!;
 }
 
-/** `line` is the text the message is about. The compiler points at the value of a key it does not know. */
-export function fixFor({ message, column }: Diagnostic, line: string): Fix | undefined {
+/**
+ * Where a name stands. The compiler points at the value of a key it does not know, and at the
+ * heading of a TOML table for a key anywhere in it.
+ */
+function find(
+  name: string,
+  lines: string[],
+  line: number,
+  column: number,
+): Pick<Fix, "line" | "column"> | undefined {
+  const said = lines[line - 1] ?? "";
+  const before = said.lastIndexOf(name, column - 1);
+  const at = before === -1 ? said.indexOf(name) : before;
+  if (at !== -1) return { line, column: at + 1 };
+  for (let next = line; next < lines.length && !/^\s*\[/.test(lines[next]!); next += 1) {
+    const key = lines[next]!.search(new RegExp(`(?<![\\w-])${name}(?![\\w-])`));
+    if (key !== -1) return { line: next + 1, column: key + 1 };
+  }
+  return undefined;
+}
+
+/** `text` is the file the message is about. */
+export function fixFor({ message, line, column }: Diagnostic, text: string): Fix | undefined {
   const [, wrong, rest] =
     /^unknown (?:field|variant|key) `([^`]+)`.*?expected (.*)$/s.exec(message) ?? [];
-  if (!wrong || !rest) return undefined;
+  if (line === null || !wrong || !rest) return undefined;
   // Names are in backticks, or in a list between parentheses.
   const [best] = [...rest.matchAll(/`([^`]+)`|(?<=[(,]\s*)(\w+)(?=[,)])/g)]
     .map(([, quoted, listed]) => quoted ?? listed ?? "")
     .map((right) => ({ right, far: distance(wrong.toLowerCase(), right.toLowerCase()) }))
     .sort((a, b) => a.far - b.far);
   if (!best || best.far > Math.max(1, Math.floor(wrong.length / 3))) return undefined;
-  const before = line.lastIndexOf(wrong, (column ?? 1) - 1);
-  const at = before === -1 ? line.indexOf(wrong) : before;
-  return at === -1 ? undefined : { column: at + 1, wrong, right: best.right };
+  if (!/^[\w-]+$/.test(wrong)) return undefined;
+  const place = find(wrong, text.split("\n"), line, column ?? 1);
+  return place && { ...place, wrong, right: best.right };
 }

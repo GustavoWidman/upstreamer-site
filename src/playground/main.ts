@@ -339,12 +339,14 @@ function judge(diagnostics: Diagnostic[]): void {
   const first = diagnostics.find((one) => one.severity === "error") ?? diagnostics[0];
   if (!first) return;
   const { line } = first;
-  const fix = line === null ? undefined : fixFor(first, editor.text.split("\n")[line - 1] ?? "");
-  editor.mark(marksOf([{ ...first, column: fix?.column ?? first.column }]));
+  const fix = line === null ? undefined : fixFor(first, editor.text);
+  editor.mark(
+    marksOf([{ ...first, line: fix?.line ?? line, column: fix?.column ?? first.column }]),
+  );
   const help = document.createElement("p");
   help.className = "help";
-  if (fix && line !== null) {
-    const { column, wrong, right } = fix;
+  if (fix) {
+    const { line, column, wrong, right } = fix;
     help.append(button(`use ${right}`, () => editor.write(line, column, wrong.length, right)));
   }
   const path = first.source === "playground" ? /includes (\S+),/.exec(first.message)?.[1] : null;
