@@ -78,9 +78,14 @@ const AXLE = turnOf(ASIDE, 0);
 const RISE = Math.sin(-NOD);
 const RUN = Math.sin(-ASIDE);
 const BLADES = 9;
+/**
+ * How many pixels one unit of the space is. The parts are scaled to it, and it is as large as this
+ * so that the ends of a long shaft are not further away than the renderer draws.
+ */
+const UNIT = 100;
 /** How far beside the shaft requests go down, and answers up. */
 const LANE = 9;
-/** How far in front of it, in units. */
+/** How far in front of it, in lengths of the shaft. */
 const FRONT = -0.24;
 
 interface Fitted {
@@ -214,7 +219,8 @@ export class Drawing {
 
     const x = layout.parts[0]?.x ?? 0;
     // Pixels down the box are units along the shaft, seen from the angle of the view.
-    const along = (y: number): number => (height / 2 - y) / (scale * RISE);
+    const along = (y: number): number => (height / 2 - y) / (UNIT * RISE);
+    const part = scale / UNIT;
     for (const [key, one] of this.fitted) {
       const look = show.look(key);
       const to = one.gone ? 0 : 1;
@@ -234,7 +240,7 @@ export class Drawing {
       this.batch(shape.make).add({
         z: along(one.y),
         angle: shape.turns ? this.angle : 0,
-        scale: shape.scale * one.size * 0.86 ** depth,
+        scale: part * shape.scale * one.size * 0.86 ** depth,
         accent: one.heat,
         light: one.light,
       });
@@ -243,32 +249,31 @@ export class Drawing {
     const top = (layout.parts[0]?.y ?? 0) - 6;
     const [from, to] = [along(top), along(this.bottom)];
     const lengths = this.batch(length);
-    for (let z = from - 0.5; z > to - 0.5; z -= 1) {
-      lengths.add({ z: Math.max(z, to + 0.5), angle: this.angle, light: 0.85 });
+    const half = part / 2;
+    for (let z = from - half; z > to - half; z -= part) {
+      lengths.add({ z: Math.max(z, to + half), angle: this.angle, scale: part, light: 0.85 });
     }
     const shaftView = [...this.batches.values()];
 
-    const wheelScale = Math.max(12, ...layout.wheels.map((slot) => slot.radius));
-    moving = this.hang(show, wheelScale, height, seconds) || moving;
-    const beads = this.beads(show.movers, wheelScale, height);
+    moving = this.hang(show, height, seconds) || moving;
+    const beads = this.beads(show.movers, height);
 
-    const middle = along(height / 2);
     const views: View[] = [
       {
         turn: AXLE,
         centre: [x, height / 2],
-        scale: wheelScale,
+        scale: UNIT,
         gain: 1.35,
         batches: [...this.wheelBatches, beads.axle],
       },
       {
         turn: SHAFT,
         centre: [x, height / 2],
-        scale,
+        scale: UNIT,
         gain: 1.3,
         shadow: {
-          middle: [0, 0, middle],
-          radius: Math.max(2, height / 2 / (scale * RISE) + 1),
+          middle: [0, 0, 0],
+          radius: height / 2 / (UNIT * RISE) + 1,
           strength: 0.6,
         },
         batches: [...shaftView, beads.shaft],
@@ -288,16 +293,16 @@ export class Drawing {
   private readonly wheelBatches = [this.branches, this.hubs, this.blades, this.rims];
 
   /** Hangs the wheels on their axles. */
-  private hang(show: Show, scale: number, height: number, seconds: number): boolean {
+  private hang(show: Show, height: number, seconds: number): boolean {
     const still = calm.matches;
     const quick = still ? 1 : 1 - Math.exp(-seconds / 0.09);
     const x0 = this.layout.parts[0]?.x ?? 0;
     // A wheel further to the right is further along its axle.
-    const along = (x: number): number => (x0 - x) / (scale * RUN);
-    const up = (y: number): number => (height / 2 - y) / scale;
+    const along = (x: number): number => (x0 - x) / (UNIT * RUN);
+    const up = (y: number): number => (height / 2 - y) / UNIT;
     let moving = false;
     for (const batch of this.wheelBatches) batch.clear();
-    const ends = new Map<number, number>();
+    const ends = new Map<number, { end: number; radius: number }>();
     for (const [key, one] of this.hung) {
       const look = show.look(key);
       const to = one.gone ? 0 : 1;
@@ -321,7 +326,7 @@ export class Drawing {
         Math.abs(one.size - to) > 0.01 ||
         Math.abs(one.x - one.slot.x) + Math.abs(one.y - one.slot.y) > 0.5 ||
         Math.abs(one.light - look.light) + Math.abs(one.heat - look.heat) > 0.02;
-      const size = (one.radius / scale) * one.size;
+      const size = (one.radius / UNIT) * one.size;
       const at = { z: along(one.x), y: up(one.y), accent: one.heat, light: one.light };
       this.hubs.add({ ...at, angle: one.angle, scale: size });
       this.rims.add({ ...at, scale: size * 0.96, light: one.light * 0.8 });
@@ -329,12 +334,16 @@ export class Drawing {
         const angle = one.angle + (n / BLADES) * Math.PI * 2;
         this.blades.add({ ...at, angle, scale: size * 0.96 });
       }
-      ends.set(one.y, Math.max(ends.get(one.y) ?? 0, one.x + one.radius * 0.8));
+      const { radius } = one;
+      const end = Math.max(ends.get(one.y)?.end ?? 0, one.x + radius * 0.8);
+      ends.set(one.y, { end, radius });
     }
-    for (const [y, end] of ends) {
+    for (const [y, { end, radius }] of ends) {
       const [from, to] = [along(x0), along(end)];
-      for (let z = from - 0.5; z > to - 0.5; z -= 1) {
-        this.branches.add({ z: Math.max(z, to + 0.5), y: up(y), light: 0.7 });
+      const size = Math.max(24, radius) / UNIT;
+      const half = size / 2;
+      for (let z = from - half; z > to - half; z -= size) {
+        this.branches.add({ z: Math.max(z, to + half), y: up(y), scale: size, light: 0.7 });
       }
     }
     return moving;
@@ -344,7 +353,7 @@ export class Drawing {
   private readonly onAxle = new Batch(bead, 64, { grain: 0 });
 
   /** Puts a bead where each request is, and the answers beside them on their way back. */
-  private beads(movers: Iterable<Mover>, wheelScale: number, height: number) {
+  private beads(movers: Iterable<Mover>, height: number) {
     const [shaft, axle] = [this.onShaft.clear(), this.onAxle.clear()];
     const x0 = this.layout.parts[0]?.x ?? 0;
     const lane = Math.min(LANE, this.scale * 0.2);
@@ -366,22 +375,23 @@ export class Drawing {
         left -= span;
       }
       const look = { accent: answer ? 0 : 1, light: large ? 5 : 3.4 };
-      const pixels = large ? 26 : 17;
+      const scale = (large ? 26 : 17) / UNIT;
       if (level) {
         axle.add({
           ...look,
-          scale: pixels / wheelScale,
-          z: (x0 - at.x) / (wheelScale * RUN),
-          y: (height / 2 - at.y + (answer ? -6 : 6)) / wheelScale,
+          scale,
+          z: (x0 - at.x) / (UNIT * RUN),
+          y: (height / 2 - at.y + (answer ? -6 : 6)) / UNIT,
         });
       } else {
         // In front of the shaft, where the view from above shows it a little lower.
+        const front = (FRONT * this.scale) / UNIT;
         shaft.add({
           ...look,
-          scale: pixels / this.scale,
-          z: ((height / 2 - at.y) / this.scale - FRONT * Math.cos(NOD)) / RISE,
-          x: (answer ? lane : -lane) / this.scale,
-          y: FRONT,
+          scale,
+          z: ((height / 2 - at.y) / UNIT - front * Math.cos(NOD)) / RISE,
+          x: (answer ? lane : -lane) / UNIT,
+          y: front,
         });
       }
     }
