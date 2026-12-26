@@ -2,17 +2,351 @@
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import InstallCommand from "../components/InstallCommand.astro";
+import { configStates, printed } from "../landing/config";
+import { FEATURES } from "../landing/features";
+import { measured, memory, perConnection, rates } from "../landing/field";
+import Lines from "../landing/Lines.astro";
+import { count, isSpare, PROTOCOLS } from "../landing/rates";
+import still from "../landing/still.txt?raw";
 import Base from "../layouts/Base.astro";
+import { INSTALL_COMMAND } from "../lib/site";
+import { REPOSITORY } from "../lib/upstreamer";
+import "../styles/landing.css";
+
+const field = rates();
+const shown = "http/2";
+const ranking = field[shown];
+const [first] = ranking;
+const weights = memory();
+const states = await configStates();
+const fitted = states[7];
+if (!fitted) throw new Error("the whole config has no state");
+const NUMBERS = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+];
 ---
 
 <Base
-  title="upstreamer"
-  description="A reverse proxy and web server in one program, set up with one small file."
+  title="upstreamer, a reverse proxy machined from rust"
+  description="A reverse proxy and web server in Rust. TLS, HTTP/1.1, HTTP/2 and HTTP/3 in one program with one small TOML file."
 >
-  <Header />
-  <main id="main" style="padding: 120px var(--side)">
-    <h1>upstreamer</h1>
-    <InstallCommand />
+  <div class="machine" id="machine"></div>
+  <Header>
+    <span class="get" data-get>
+      <button type="button" data-copy={INSTALL_COMMAND} aria-label="copy the install command">
+        <span>copy install</span>
+        <span aria-hidden="true">copied</span>
+      </button>
+    </span>
+  </Header>
+
+  <main id="main" class="landing">
+    <section class="stage hero" data-stage="hero">
+      <div class="pin">
+        <div class="view" data-view data-hand>
+          <pre class="still" aria-hidden="true">{still}</pre>
+        </div>
+        <div class="text">
+          <h1 data-words>
+            a reverse proxy, <br />
+            machined from rust.
+          </h1>
+          <p data-words>
+            and a web server. it terminates tls, forwards requests to your apps, balances load and
+            serves static files, from one small toml file.
+          </p>
+          <InstallCommand />
+          <p class="links" data-words>
+            <a href="/docs">read the docs</a>
+            <a href="/playground">try a config</a>
+            <a href={REPOSITORY}>github</a>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="stage speed" data-stage="speed" data-rates={JSON.stringify(field)}>
+        <div class="pin">
+          <h2 data-words>
+            <b data-first>{count(first.rate)}</b> requests a second.
+          </h2>
+          <p class="lead" data-words>
+            one turn is <span data-first>{count(first.rate)}</span> requests. the lit rim is how far
+            each server gets in one second.
+          </p>
+          <div class="switch" role="group" aria-label="protocol" data-words>
+            {PROTOCOLS.map((protocol) => (
+              <button type="button" data-protocol={protocol} aria-pressed={protocol === shown}>
+                {protocol}
+              </button>
+            ))}
+          </div>
+          <div class="ranks">
+            <div class="view" data-view data-hand></div>
+            <ol role="list" data-ranking>
+              {ranking.map((ranked) => (
+                <li class:list={{ spare: isSpare(ranked) }} data-label>
+                  <span>
+                    {ranked.server}
+                    {ranked.heldBack && "*"}
+                  </span>{" "}
+                  <b>{count(ranked.rate)}</b>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div class="race">
+            <button class="act" type="button" data-race>
+              send {count(first.rate)} to each
+            </button>
+            <p data-label>replayed from the measured rates.</p>
+          </div>
+        </div>
+      </div>
+      <div class="after" data-pass>
+        <h3 data-words>first in all nine request tests.</h3>
+        <p data-words>
+          <span data-protocol-name>{shown}</span> over tls, 1 kib responses, the median of three
+          runs on two cores of an i9-13900k. every server runs the production settings its vendor
+          documents, with the same certificate and the same origin.
+          <span data-held-back hidden>
+            * its cores were partly idle, so something other than its cpu set the number.
+          </span>
+        </p>
+        <p data-words>
+          with whole pages loaded by simulated browsers, first in five of six. in the sixth, http/2
+          from 40 ms away, h2o and upstreamer both outlasted the test client, so it has no winner.
+        </p>
+        <p class="links" data-words>
+          <a href="/docs/benchmarks">all {NUMBERS[measured()]} servers, and the method</a>
+        </p>
+      </div>
+    </section>
+
+    <section class="stage threads" data-stage="threads">
+      <div class="pin">
+        <div class="view" data-view data-hand></div>
+        <div class="text">
+          <h2 data-words>one blade per cpu, on one hub.</h2>
+          <p data-words>
+            the blades are threads, one on each cpu, each with its own sockets and connection pools.
+            the hub is the compiled config. they share little more than that, and it never changes.
+          </p>
+          <p class="note" data-cores data-words></p>
+        </div>
+      </div>
+    </section>
+
+    <section
+      class="stage memory"
+      data-stage="memory"
+      data-weights={JSON.stringify(weights.map(({ mib }) => mib))}
+    >
+      <div class="pin">
+        <div class="view" data-view></div>
+        <div class="text">
+          <h2 data-words>ten thousand connections in {weights[0].mib} mib.</h2>
+          <p data-words>
+            that is one washer: every idle tls connection held in {perConnection()}. the other
+            stacks are what the same connections cost elsewhere.
+          </p>
+          <p class="links" data-words>
+            <a href="/docs/benchmarks">how it was measured</a>
+          </p>
+        </div>
+        <ol role="list" data-stacks>
+          {weights.map(({ server, mib }) => (
+            <li data-label>
+              <b>{mib.toLocaleString("en-US", { minimumFractionDigits: 1 })}</b>{" "}
+              <span>{server}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+
+    <section class="stage upgrade" data-stage="upgrade">
+      <div class="pin">
+        <div class="view" data-view data-hand></div>
+        <div class="text">
+          <h2 data-words>change the shaft while it turns.</h2>
+          <p data-words>
+            replace the program and reload. the new process takes over the listening sockets, open
+            websockets move to it, and requests in flight finish. no connection refused, no request
+            failed.
+          </p>
+          <div class="reload">
+            <button class="act" type="button" data-reload>
+              reload
+            </button>
+            <p class="note" data-turns data-words></p>
+          </div>
+          <p class="fine" data-words>
+            on linux. websockets move when the origin is reached without tls.{" "}
+            <a href="/docs/upgrades">how an upgrade goes</a>
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage config" data-stage="config" data-states={JSON.stringify(states)}>
+      <div class="pin">
+        <div class="text">
+          <h2 data-words>every step is a part you fit.</h2>
+          <p data-words>
+            one toml file. a feature no step names does not exist at run time and costs nothing.
+          </p>
+        </div>
+        <div class="view" data-view data-hand></div>
+        <div class="file" data-file>
+          <div data-words>
+            <Lines lines={printed.head} />
+          </div>
+          {printed.steps.map(({ step, lines }) => (
+            <div class="step" data-step={step} data-label>
+              <Lines lines={lines} />
+              <button type="button" aria-label={`the ${step} step`} aria-pressed="true">
+                <span class="on">take out</span>
+                <span class="off">
+                  <b>{step}</b> put back
+                </span>
+              </button>
+            </div>
+          ))}
+          <div class="check">
+            <p>
+              <output data-says data-words>
+                {fitted.says}
+              </output>
+              <span data-kept data-words hidden>
+                the machine keeps the last config that compiled.
+              </span>
+            </p>
+            <p class="links" data-label>
+              <button type="button" data-misspell aria-pressed="false">
+                <span class="off">misspell a key</span>
+                <span class="on">spell it right</span>
+              </button>
+              <a href={fitted.link} data-open>
+                open it in the playground
+              </a>
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage play" data-stage="play">
+      <div class="pin">
+        <div class="view" data-view data-hand></div>
+        <div class="text">
+          <h2 data-words>send it a request.</h2>
+          <p data-words>
+            this is the config from above. bring your own to the playground: upstreamer's own config
+            compiler and router, running in your browser.
+          </p>
+          <p class="links" data-words>
+            <a href="/playground">try your own config</a>
+          </p>
+        </div>
+        <div class="bench">
+          <div class="asks" role="group" aria-label="requests">
+            <button type="button" data-ask="api">
+              GET /api/cart
+            </button>
+            <button type="button" data-ask="file">
+              GET /logo.png
+            </button>
+            <button type="button" data-ask="flood">
+              GET /api/cart, 51 times at once
+            </button>
+          </div>
+          <ol role="list" aria-live="polite" data-trace data-words>
+            {printed.steps.map(({ step }) => (
+              <li data-row={step}>
+                <b>{step}</b> <span></span>
+              </li>
+            ))}
+            <li data-row="nobody">
+              <span></span>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage parts" data-stage="parts">
+      <div class="pin">
+        <h2 data-words>all of it, in one program.</h2>
+        <div class="apart">
+          <div class="view" data-view></div>
+          <ol role="list" data-parts>
+            {FEATURES.map(({ part, says, href }) => (
+              <li data-part={part} data-label>
+                <a href={href}>{says}</a>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage here" data-stage="here">
+      <div class="pin">
+        <div class="view" data-view data-hand></div>
+        <div class="text">
+          <h2 data-words>this page came through one.</h2>
+          <p data-words>
+            it is served by upstreamer, on a two-core arm server that runs epitaph, a kernel in rust
+            by the same author.
+          </p>
+          <div class="hello">
+            <button class="act" type="button" data-hello>
+              ask it something
+            </button>
+            <p role="status" data-answer data-words>
+              a real request, from your browser to this server.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage end" data-stage="end">
+      <div class="pin">
+        <div class="view" data-view data-hand></div>
+        <div class="text">
+          <h2 data-words>put one in front of your apps.</h2>
+          <InstallCommand />
+          <p data-words>
+            linux on x86-64 and arm, macos on apple silicon,{" "}
+            <a href="/docs/nixos">a nix flake and a nixos module</a>. the same command updates or
+            removes it.
+          </p>
+        </div>
+      </div>
+    </section>
   </main>
-  <Footer />
+  <Footer>
+    <button class="stop" type="button" data-stop aria-pressed="false">
+      <span class="off">stop the machine</span>
+      <span class="on">start the machine</span>
+    </button>
+  </Footer>
+  <script>
+    import "../landing/main";
+  </script>
 </Base>

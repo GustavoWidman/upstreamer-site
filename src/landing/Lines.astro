@@ -1,0 +1,11 @@
+---
+import type { printed } from "./config";
+
+interface Props {
+  lines: typeof printed.head;
+}
+
+const { lines } = Astro.props;
+---
+
+<pre><code>{lines.map((line) => <span class="line">{line.map(({ text, kind, spelt }) => kind ? <span class={kind} data-spelt={spelt}>{text}</span> : text)}{"\n"}</span>)}</code></pre>
