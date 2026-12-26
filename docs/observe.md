@@ -15,7 +15,7 @@ listen = ["127.0.0.1:9100"]
 routes = [{ when.path = "/metrics", metrics = {} }]
 ```
 
-You get requests and durations per site and route, responses and failures per origin, origin health, TLS handshakes, open connections, and rate limit rejections. The reference lists [every metric](/docs/config#metrics).
+You get requests and durations per site and route, responses and failures per origin, origin health, TLS handshakes, open connections, rate limit rejections, and what the [response cache](/docs/caching) answered. The reference lists [every metric](/docs/config#metrics).
 
 Requests are counted under the nearest step with a `name`, so name the steps you want to tell apart:
 
@@ -35,7 +35,7 @@ accessLog = "/var/log/upstreamer/app.log"
 routes = [{ proxy = "http://127.0.0.1:3000" }]
 ```
 
-Each request is one line of JSON with the time, the client's address, the host, the method, the target, the status, the bytes sent, the duration, and the origin that answered.
+Each request is one line of JSON with the time, the client's address, the host, the method, the target, the status, the bytes sent, the duration, and the origin that answered. On a cached step, `cache` says how it was answered: `hit`, `stale`, `revalidated`, `miss`, or `bypass`.
 
 With [the systemd unit](/docs/service), add `LogsDirectory=upstreamer` so that the service may write there.
 

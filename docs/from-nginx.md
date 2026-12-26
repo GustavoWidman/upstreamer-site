@@ -73,6 +73,11 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 | `least_conn`, `ip_hash` | `proxy.balance = "leastRequests"`, `proxy.balance.hash = "{remote_host}"` |
 | `max_fails`, `fail_timeout` | `proxy.health.passive = { maxFails, cooldown }` |
 | `proxy_next_upstream` | `proxy.retries`, `proxy.failStatuses` |
+| `proxy_cache` | [`proxy.cache = true`](/docs/caching). It keeps responses in memory, not on disk |
+| `proxy_cache_valid 200 1m` | `proxy.cache.ttl = { "200" = "1m" }` |
+| `proxy_cache_use_stale updating` | `proxy.cache.staleWhileRevalidate = "10m"` |
+| `proxy_cache_use_stale error timeout http_502` | `proxy.cache.staleIfError = "24h"` |
+| `proxy_cache_lock on` | always on |
 | `limit_req` | `limit = { rate = "10/s", burst = 20 }` |
 | `client_max_body_size 10m` | `maxBody = "10MiB"`. Unlike nginx, which stops at 1 MB, upstreamer has [no limit](/docs/body-limits) until you set one |
 | `try_files $uri /index.html` | `tryFiles = { root, paths = ["{path}", "/index.html"] }` |
@@ -88,4 +93,4 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 
 ## What has no counterpart
 
-upstreamer does not cache responses, talk FastCGI or uWSGI, ask for a password, or load modules. If you need one of these, keep nginx for it, behind upstreamer or beside it.
+upstreamer does not talk FastCGI or uWSGI, ask for a password, or load modules. If you need one of these, keep nginx for it, behind upstreamer or beside it.

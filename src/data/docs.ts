@@ -9,6 +9,7 @@ export const DOCS = [
       "https",
       "static-files",
       "load-balancing",
+      "caching",
       "rate-limits",
       "body-limits",
       "errors",

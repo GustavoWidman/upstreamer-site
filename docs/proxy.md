@@ -70,6 +70,10 @@ timeouts = { dial = "2s", responseHeader = "30s" }
 
 By default, upstreamer waits 5 seconds for a connection to the origin and sets no limit on how long the origin may think. When the origin refuses the connection, the client gets a 502. When a timeout runs out, the client gets a 504. [Error pages](/docs/errors) shows how to answer those yourself.
 
+## Ask the app less often
+
+`proxy.cache = true` keeps the responses that your app allows to be kept, and answers from memory. [Cache what your app answers](/docs/caching) has the rest.
+
 ## Add a second origin
 
 `to` takes a list. [Balance load](/docs/load-balancing) continues from there.

@@ -24,7 +24,7 @@ If you wrote the systemd unit yourself, it must say `Type=notify-reload` or `Typ
 
 ## What starts fresh
 
-Rate limits start with a full allowance, origins start healthy, and metric counters start at zero. A plain config reload keeps all of these.
+Rate limits start with a full allowance, the response cache starts empty, origins start healthy, and metric counters start at zero. A plain config reload keeps all of these.
 
 ## Go back
 

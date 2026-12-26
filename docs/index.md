@@ -5,7 +5,7 @@ summary: A reverse proxy and web server in one program, set up with one small fi
 
 upstreamer stands between the internet and your apps. It accepts connections, terminates TLS, picks the site a request is for, and then forwards the request to an app, serves a file, or answers by itself.
 
-It speaks HTTP/1.1, HTTP/2, and HTTP/3. It gets and renews its own certificates. It balances load over several origins, checks their health, and limits how fast a client may ask.
+It speaks HTTP/1.1, HTTP/2, and HTTP/3. It gets and renews its own certificates. It balances load over several origins, checks their health, keeps their responses in memory, and limits how fast a client may ask.
 
 Here is a whole config. It serves an app over HTTPS with a certificate from Let's Encrypt:
 
@@ -23,7 +23,7 @@ routes = [{ proxy = "http://127.0.0.1:3000" }]
 
 - **It is young.** Every config states the version of the format it is written in, so a later format cannot be mistaken for this one.
 - **It has no plugins.** Everything it does is in [the config reference](/docs/config).
-- **It does not cache responses,** and it does not run scripts, CGI, or FastCGI.
+- **It does not run scripts,** CGI, or FastCGI.
 - **Its certificates come from HTTP-01 or TLS-ALPN-01.** A wildcard certificate needs another tool, which hands upstreamer the files.
 - **It runs on Linux and on Macs with Apple silicon.** Upgrades without a restart work on Linux only.
 
