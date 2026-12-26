@@ -65,7 +65,14 @@ pub(crate) fn check_text(
             .sum(),
         limits: plan.limits.len(),
         limit_bytes: plan.limits.iter().map(|l| l.slots as usize * 8).sum(),
-        cache_bytes: plan.cache.map_or(0, |store| store.size),
+        cache_bytes: match &plan.cache {
+            Some(store) => store.disk.as_ref().map_or(store.size, |disk| disk.memory),
+            None => 0,
+        },
+        disk_bytes: match &plan.cache {
+            Some(store) if store.disk.is_some() => store.size,
+            _ => 0,
+        },
         series: plan.metrics.then(|| crate::metrics::series(&plan)),
         sources: plan.sources.len(),
     };

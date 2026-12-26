@@ -8,7 +8,7 @@
 
 include!(concat!(env!("OUT_DIR"), "/upstreamer.rs"));
 
-use stand::{body, interim, log, observe};
+use stand::{body, descriptors, interim, log, observe};
 
 /// The names `upstreamer::convert` has, which the command line program calls.
 mod convert {

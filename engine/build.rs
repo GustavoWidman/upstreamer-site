@@ -86,13 +86,14 @@ const MODULES: &[Module] = &[
          use crate::msg::{HeaderName, Known};
          use crate::plan::template::{Placeholder, Scope};
          use crate::plan::{
-             Action, Block, CLIENT_FIELDS, CachePlan, CachedProxy, HeaderOp, ProxyPlan, StoreSpec,
-             Template, Terminal, client_field,
+             Action, Block, CLIENT_FIELDS, CachePlan, CachedProxy, DiskSpec, HeaderOp, ProxyPlan,
+             StoreSpec, Template, Terminal, client_field,
          };
          use crate::stand::aws_lc_rs;
          use std::sync::Arc;",
         &[
             "const DEFAULT_SIZE",
+            "const DEFAULT_MEMORY",
             "const MIN_SIZE",
             "const COMMON",
             "struct Settings",
@@ -192,9 +193,10 @@ const MODULES: &[Module] = &[
          use crate::plan::{Plan, StoreSpec};
          use policy::Freshness;
          use std::sync::Arc;
-         use store::{Local, RandomState, Store};",
+         use store::{Local, OnDisk, Store, Token};",
         &[
             "struct Cache",
+            "const FILES",
             "impl Cache",
             "struct CoreCache",
             "impl CoreCache",
@@ -217,11 +219,12 @@ const MODULES: &[Module] = &[
              self, AcceptEncoding, Arrival, Asked, CacheStatus, Class, Defaults, Forwarded,
              Freshness, State, Storable, Vary,
          };
-         use super::store::{self, Ended, FillGuard, Instant, Role};
-         use super::{Cache, CoreCache, record};
+         use super::store::{self, Ended, FillGuard, Instant, Reading, Role, Stored};
+         use super::{CoreCache, record};
          use crate::body::{Body, PIECE, RequestBody};
          use crate::exchange::{ASpan, CacheResult, Exchange, Scheme};
          use crate::files::negotiate::{self, Conditional, RangeDecision, Validators};
+         use crate::files::{FileBody, Source};
          use crate::interim::Interim;
          use crate::msg::{Fields, Known, Method, ResponseHead, Status};
          use crate::observe::Started;
@@ -231,8 +234,8 @@ const MODULES: &[Module] = &[
          use crate::proxy::{self, ProxyError};
          use crate::runtime::{Core, CoreSnapshot};
          use smallvec::SmallVec;
-         use std::hash::{BuildHasher, Hasher};
          use std::io::Write;
+         use std::ops::Range;
          use std::rc::Rc;
          use std::sync::Arc;
          use std::time::Duration;",
@@ -246,8 +249,7 @@ const MODULES: &[Module] = &[
             "fn invalidates",
             "fn sent_host",
             "fn write_uri",
-            "fn hash",
-            "fn uri",
+            "fn url",
             "struct Origin",
             "impl Origin",
             "fn failed",
@@ -262,6 +264,7 @@ const MODULES: &[Module] = &[
             "fn not_modified",
             "fn set_age",
             "fn content_range",
+            "fn of_file",
             "fn pieces",
         ],
         &["background"],
@@ -271,6 +274,7 @@ const MODULES: &[Module] = &[
         "pub(crate) use crate::stand::catalog;
          pub(crate) mod negotiate;
          use crate::body::Body;
+         use crate::cache::store::Reading;
          use crate::encode::Encoding;
          use crate::exchange::{ASpan, Exchange};
          use crate::msg::{Known, Method, Status};
@@ -284,6 +288,7 @@ const MODULES: &[Module] = &[
          use std::rc::Rc;",
         &[
             "struct FileBody",
+            "enum Source",
             "struct Options",
             "fn serve",
             "fn serve_with",
@@ -537,9 +542,55 @@ const ROOT: &[(&str, &str)] = &[
 /// counterpart is.
 const PINS: &[(&str, &str, &str, &str)] = &include!("pins.rs");
 
-/// The one thing changed in what is copied. On unix a path is absolute when it has a root, but
-/// the standard library calls no path absolute on wasm32-unknown-unknown.
+/// Changed wherever it is copied. On unix a path is absolute when it has a root, but the standard
+/// library calls no path absolute on wasm32-unknown-unknown.
 const ABSOLUTE: (&str, &str) = (".is_absolute()", ".has_root()");
+
+/// What else is changed in what is copied, by file. The sizes of a response cache are as wide
+/// here as where the program runs: one on disk is easily larger than the 4 GiB that a `usize` of
+/// wasm32 counts.
+const WIDER: &[(&str, &[(&str, &str)])] = &[
+    (
+        "plan/mod.rs",
+        &[
+            ("pub max_object: usize", "pub max_object: u64"),
+            ("pub size: usize", "pub size: u64"),
+            ("pub memory: usize", "pub memory: u64"),
+        ],
+    ),
+    (
+        "plan/load.rs",
+        &[
+            ("cache_bytes: usize", "cache_bytes: u64"),
+            ("disk_bytes: usize", "disk_bytes: u64"),
+        ],
+    ),
+    (
+        "plan/compile/cache.rs",
+        &[
+            ("SIZE: usize", "SIZE: u64"),
+            ("MEMORY: usize", "MEMORY: u64"),
+            (" size: usize", " size: u64"),
+            ("max_object: usize", "max_object: u64"),
+            ("Option<usize>", "Option<u64>"),
+            ("(size: Size) -> usize", "(size: Size) -> u64"),
+            ("usize::try_from(size.0).unwrap_or(usize::MAX)", "size.0"),
+        ],
+    ),
+    (
+        "cache/answer.rs",
+        &[
+            (
+                "left: self.rules.max_object",
+                "left: usize::try_from(self.rules.max_object).unwrap_or(usize::MAX)",
+            ),
+            (
+                "len <= self.rules.max_object",
+                "len as u64 <= self.rules.max_object",
+            ),
+        ],
+    ),
+];
 
 fn main() {
     println!("cargo::rerun-if-env-changed=UPSTREAMER_SRC");
@@ -588,7 +639,14 @@ fn main() {
     for module in MODULES {
         match carve(module, &parsed[module.file], &here) {
             Ok(text) => {
-                let text = text.replace(ABSOLUTE.0, ABSOLUTE.1);
+                let mut text = text.replace(ABSOLUTE.0, ABSOLUTE.1);
+                let wider = WIDER.iter().filter(|(file, _)| *file == module.file);
+                for (from, to) in wider.flat_map(|(_, changes)| *changes) {
+                    if !text.contains(from) {
+                        problems.push(format!("src/{} has no `{from}` to widen", module.file));
+                    }
+                    text = text.replace(from, to);
+                }
                 let path = out.join(placed(module.file));
                 fs::create_dir_all(path.parent().expect("a file has a directory"))
                     .and_then(|()| fs::write(&path, text))

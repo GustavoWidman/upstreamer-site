@@ -49,8 +49,7 @@ export interface ConfigMap {
   pools: Pool[];
   origins: Origin[];
   limits: Limit[];
-  /** The memory of the response cache, in bytes, and the ids of the steps that answer from it. */
-  cache: { size: number; steps: string[] } | null;
+  cache: Cache | null;
   /** Whether a step serves metrics. */
   metrics: boolean;
   trustedProxies: { from: string[]; header: string } | null;
@@ -65,6 +64,16 @@ export interface ConfigMap {
     keepAliveMs: number;
     shutdownMs: number;
   };
+}
+
+/** The response cache. */
+export interface Cache {
+  /** The bytes it has for responses, in memory unless `disk` says where else. */
+  size: number;
+  /** Where it keeps the bodies, and the bytes of memory it has for the rest. */
+  disk: { path: string; memory: number } | null;
+  /** The ids of the steps that answer from it. */
+  steps: string[];
 }
 
 export type ListenerKind = "http" | "https" | "quic";
