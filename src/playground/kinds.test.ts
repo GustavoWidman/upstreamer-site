@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Did, StepAction, StepEvent } from "./engine-types";
-import { kindOf } from "./kinds";
+import { kindOf, usersOf } from "./kinds";
 import type { Row } from "./model";
 import { eventText, rowText } from "./words";
 
@@ -64,6 +64,46 @@ describe("an auth step", () => {
     expect(says(answer(401))).toBe("POST /a?b? 401");
     expect(says(answer(302, [["location", "https://b/"]]))).toBe("POST /a?b? 302 → https://b/");
     expect(says({ answer: null })).toBe("POST /a?b? no answer");
+  });
+});
+
+describe("a step with users of its own", () => {
+  const row = (label: string, config: object | null) =>
+    ({ step: { action: action("basicAuth", { label, config }) } }) as unknown as Row;
+
+  test("names a few of them", () => {
+    const users = ["ada", "bob", "cy"];
+    expect(rowText(row("ada, bob, cy", { users }))).toEqual({
+      name: "basic auth",
+      label: "ada, bob, cy",
+    });
+    const more = { users: [...users, "di"] };
+    expect(rowText(row("ada, bob, cy, di", more)).label).toBe("4 users");
+    expect(rowText(row("/etc/users", { users: null })).label).toBe("/etc/users");
+    expect(rowText(row("/etc/users", more)).label).toBe("/etc/users");
+  });
+
+  test("offers a login where there may be one", () => {
+    expect(usersOf(row("", { users: ["bob"] }).step.action)).toEqual(["bob"]);
+    expect(usersOf(row("", { users: null }).step.action)).toEqual(["ada"]);
+    expect(usersOf(row("", null).step.action)).toEqual([]);
+    expect(usersOf(action("proxy", { config: {} }))).toEqual([]);
+  });
+
+  test("says what it made of a login", () => {
+    const says = (login: string, user: string | null, copies: object[] = []) => {
+      const did = { kind: "basicAuth", login, user, copies } as unknown as Did;
+      const event = { step: "s", matched: true, because: null, did };
+      return eventText(event as StepEvent, row("ada", { users: ["ada"] }));
+    };
+    const taken = { name: "authorization", value: null };
+    expect(says("right", "ada", [taken])).toBe("as ada");
+    expect(says("right", "ada", [taken, { name: "remote-user", value: "ada" }])).toBe(
+      "remote-user: ada",
+    );
+    expect(says("wrong", "ada")).toBe("not ada's password");
+    expect(says("unknown", "bob")).toBe("no user bob");
+    expect(says("none", null)).toBe("no login");
   });
 });
 

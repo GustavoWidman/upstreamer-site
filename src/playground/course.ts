@@ -50,6 +50,8 @@ export interface Asking {
 export interface Pass {
   step: string;
   check?: Asking;
+  /** Whether it ends the request, whatever others do. */
+  refuses?: true;
   /** The bucket it takes a token from, where the step has one and the request a key for it. */
   bucket?: { limit: string; key: string };
 }
@@ -206,7 +208,7 @@ export class Courses {
           did,
           this.limits.find((one) => one.step === step),
         );
-      if (!stop) return { step };
+      if (!stop) return did?.refused === undefined ? { step } : { step, refuses: true };
       refused[step] = this.whenFailing(step, stop.status, request);
       return { step, bucket: stop.bucket };
     });

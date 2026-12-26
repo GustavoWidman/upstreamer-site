@@ -362,8 +362,12 @@ export class Traffic {
     this.answer(ride, pass?.check?.answers[verdict] ?? { status: verdict, passes: [] });
   }
 
-  private refuses(ride: Ride, { step, bucket }: Course["passes"][number]): boolean {
+  private refuses(ride: Ride, { step, bucket, refuses }: Course["passes"][number]): boolean {
     const meters = this.meters(step);
+    if (refuses) {
+      meters.refused.add(this.clock);
+      return false;
+    }
     const buckets = bucket && ride.plan.buckets.get(bucket.limit)?.buckets;
     if (!buckets || buckets.take(bucket.key, this.clock) === 0) {
       meters.ran.add(this.clock);

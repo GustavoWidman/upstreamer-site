@@ -445,6 +445,23 @@ describe("an auth server", () => {
   });
 });
 
+test("a request that a step refuses counts there, and is no load for the origin", () => {
+  const one = traffic({ origins: [origin("app")] });
+  const passes = [{ step: "open" }, { step: "login", refuses: true as const }];
+  const answer = { status: 401, passes: [] };
+  run(one, { ...course({}), passes, end: { kind: "answer", answer, unanswered: false } }, 10, 2);
+  const totals = (step: string) => [
+    one.steps.get(step)!.ran.total,
+    one.steps.get(step)!.refused.total,
+  ];
+  expect([totals("open"), totals("login")]).toEqual([
+    [20, 0],
+    [0, 20],
+  ]);
+  expect(asked(one, "app")).toBe(0);
+  expect(one.statuses).toEqual(new Map([[401, 20]]));
+});
+
 describe("the response cache", () => {
   const looksUp = (over: Partial<CacheOutcome> = {}): CacheOutcome => ({
     result: "miss",

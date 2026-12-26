@@ -3,7 +3,16 @@
  * docs and what it does to a request beside letting it on. A kind that has no row here is drawn as
  * a plain ring, and told in the engine's words.
  */
-import type { ActionKind, Check, Did, Limit, StepAction, StepCache } from "./engine-types";
+import type {
+  ActionKind,
+  Check,
+  Did,
+  Limit,
+  Login,
+  StepAction,
+  StepCache,
+  StepLogins,
+} from "./engine-types";
 import { type Page, PAGES } from "./pages";
 import {
   check,
@@ -56,13 +65,31 @@ export function question({ ask }: Check): string {
   return `${field("x-forwarded-method")} ${field("x-forwarded-uri")}?`;
 }
 
+/** The fields that a request goes on with. */
+const copied = ({ copies }: Check | Login): string =>
+  copies.flatMap(({ name, value }) => (value === null ? [] : `${name}: ${value}`)).join(", ");
+
 /** What the server answers, and what the request goes on with. */
-function verdict({ answer, copies }: Check): string {
+function verdict(check: Check): string {
+  const { answer } = check;
   if (!answer) return "no answer";
   const location = answer.headers.find(([name]) => name === "location")?.[1];
-  const fields = copies.flatMap(({ name, value }) => (value === null ? [] : `${name}: ${value}`));
   const said = `${answer.status}${location ? ` → ${location}` : ""}`;
-  return [said, fields.join(", ")].filter(Boolean).join(" · ");
+  return [said, copied(check)].filter(Boolean).join(" · ");
+}
+
+/** What a step makes of the login in a request. */
+function standing(did: Login): string {
+  const { login, user } = did;
+  if (login === "right") return copied(did) || `as ${user}`;
+  return { none: "no login", unknown: `no user ${user}`, wrong: `not ${user}'s password` }[login];
+}
+
+/** The users of a `basicAuth` step. Of a file nobody gave this page, the engine makes one up. */
+export function usersOf({ kind, config }: StepAction): string[] {
+  // A step that can never run has no config.
+  if (kind !== "basicAuth" || !config) return [];
+  return (config as StepLogins).users ?? ["ada"];
 }
 
 /** Seconds in the largest unit that leaves no rest, as a config would have them. */
@@ -131,6 +158,16 @@ const KINDS: Record<ActionKind | "cachedProxy", Kind> = {
     // Its wheel names the server.
     label: () => "",
     deed: (did) => (did.kind === "forwardAuth" ? `${question(did)} ${verdict(did)}` : ""),
+  },
+  basicAuth: {
+    shape: check,
+    page: PAGES.login,
+    name: "basic auth",
+    label(label, action) {
+      const { length } = usersOf(action);
+      return length > 3 && !label.startsWith("/") ? `${length} users` : label;
+    },
+    deed: (did) => (did.kind === "basicAuth" ? standing(did) : ""),
   },
   routes: { shape: frame, page: PAGES.routes },
   firstOf: {
