@@ -27,7 +27,8 @@ export class Store<R> {
   private readonly kept = new Map<string, { url: string | null; at: number }>();
   private readonly fills = new Map<string, Fill<R>>();
 
-  constructor(readonly size: number) {}
+  /** `identity` is the path of a store on disk, and the size of one in memory. */
+  constructor(readonly identity: string | number) {}
 
   /** The two times after a response is stale both begin when it becomes so. */
   standing({ key, answered, fresh, stored }: Lookup, now: number): Standing {
