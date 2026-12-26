@@ -892,7 +892,7 @@ fn documents() -> Vec<(&'static str, Value)> {
                 json!({ "size": "64MiB", "maxObject": "2MiB" }),
                 json!({
                     "ttl": { "200": "10m", "404": "5s" }, "staleWhileRevalidate": "30s",
-                    "staleIfError": "1d", "by": ["{header.X-Country}"], "maxObject": "1MiB",
+                    "staleIfError": "24h", "by": ["{header.X-Country}"], "maxObject": "1MiB",
                     "statusHeader": true,
                 }),
             ),
