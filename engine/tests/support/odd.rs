@@ -220,6 +220,8 @@ pub fn request(report: &Value, rng: &mut Rng) -> Value {
         "//a/../../b",
         "/é#f",
         "/u/1/2",
+        "/api%2Fv1;a=b/c%3Fd",
+        "/public%2Fadmin",
     ];
     let mut url = format!("{scheme}://{host}:{}{}", listener["port"], rng.pick(&paths));
     let mut client = (*rng.pick(&["192.0.2.1", "::1", "127.0.0.1:0", "10.0.0.1"])).to_owned();
@@ -235,6 +237,8 @@ pub fn request(report: &Value, rng: &mut Rng) -> Value {
         "Range",
         "If-None-Match",
         "Max-Forwards",
+        "Remote_User",
+        "Authorization",
         "",
         "a b",
         "é",
@@ -269,6 +273,15 @@ pub fn request(report: &Value, rng: &mut Rng) -> Value {
     if rng.below(3) == 0 {
         let origins = map["origins"].as_array().into_iter().flatten();
         request["down"] = origins.map(|origin| origin["url"].clone()).collect();
+    }
+    if rng.below(3) == 0 {
+        let origins = map["origins"].as_array().into_iter().flatten();
+        request["auth"] = origins
+            .map(|origin| {
+                let status = *rng.pick(&[200, 204, 302, 401, 403, 500, 599]);
+                (origin["url"].as_str().unwrap().to_owned(), json!(status))
+            })
+            .collect();
     }
     if rng.below(20) == 0 {
         request["now"] = json!(*rng.pick(&[i64::MIN, -1, 0, i64::MAX]));
