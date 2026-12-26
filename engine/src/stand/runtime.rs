@@ -3,6 +3,7 @@
 use crate::cache::CoreCache;
 use crate::limit::Limiters;
 use crate::metrics::Counters;
+use crate::msg::Status;
 use crate::plan::{OriginId, Plan};
 use crate::runtime::RegexCaches;
 use crate::stand::catalog::Catalog;
@@ -20,6 +21,8 @@ pub(crate) struct Core {
     pub clock: Clock,
     /// Origins that refuse connections.
     pub down: Vec<OriginId>,
+    /// What auth servers answer, where that is not to let the request through.
+    pub auth: Vec<(OriginId, Status)>,
     pub snapshot: Rc<CoreSnapshot>,
 }
 

@@ -1,5 +1,6 @@
-//! Child of `route`: the step loop of upstreamer's `run_block`, which also writes down what
-//! each step did. Conditions and actions run through `eval` and `apply`, upstreamer's own.
+//! Child of `route`: the step loops of upstreamer's `run_steps` and `run_careful`, which also
+//! write down what each step did. Conditions and actions run through `eval`, `holds`, `partly`
+//! and `apply`, upstreamer's own.
 
 use super::*;
 use crate::exchange::PendingOp;
@@ -9,23 +10,38 @@ use crate::play::json;
 use crate::play::tape::{self, lossy};
 use serde_json::Value;
 
-pub(super) fn run_block<'p>(
+pub(super) fn run_steps<'p>(
     plan: &'p Plan,
-    block: &'p Block,
+    kind: BlockKind,
+    steps: &'p [Step],
     ex: &mut Exchange,
     fx: &mut Effects<'_>,
 ) -> Flow<'p> {
-    for step in block.steps.iter() {
+    for step in steps {
         let id = step.name.as_deref().unwrap_or_default();
-        let because = step.when.as_ref().map(|cond| explain(plan, cond, ex, fx));
-        ex.captures.clear();
-        if let Some(cond) = &step.when
-            && !eval(plan, cond, ex, fx)
-        {
-            tape::step(id, false, because, ex.error.is_some());
+        let in_error = ex.error.is_some();
+        let every = met(plan, step, true, ex, fx);
+        let partly = match every || met(plan, step, false, ex, fx) {
+            true if every => Partly::Run,
+            true => partly(&step.action, kind),
+            false => Partly::Skip,
+        };
+        let because = step.when.as_ref().map(|cond| {
+            let every = every || partly == Partly::Skip;
+            explain(plan, cond, every, ex, fx)
+        });
+        if partly == Partly::Skip {
+            tape::step(id, false, because, in_error);
             continue;
         }
-        let at = tape::step(id, true, because, ex.error.is_some());
+        let at = tape::step(id, true, because, in_error);
+        if partly == Partly::Refuse {
+            let status = Status::BAD_REQUEST;
+            tape::did(at, json!({ "kind": "ambiguous", "refused": status.code() }));
+            return Flow::Answer(Outcome::Error(status));
+        }
+        // `explain` leaves the captures of every regex of the condition, met or not.
+        met(plan, step, every, ex, fx);
         let before = Before::of(&step.action, ex, fx);
         if let Action::Block(nested) = &step.action {
             let of = match nested.kind {
@@ -41,24 +57,46 @@ pub(super) fn run_block<'p>(
         if let Flow::Answer(outcome) = flow {
             return Flow::Answer(outcome);
         }
-        if block.kind == BlockKind::First {
+        if kind == BlockKind::First {
             break;
         }
     }
     Flow::Next
 }
 
+/// Whether the step's `when` holds: for `every` reading of the path, or for one. Most paths have
+/// a single reading, and then it is `eval`'s to say.
+fn met(plan: &Plan, step: &Step, every: bool, ex: &mut Exchange, fx: &mut Effects<'_>) -> bool {
+    ex.captures.clear();
+    (step.when.as_ref()).is_none_or(|cond| verdict(plan, cond, every, ex, fx))
+}
+
+fn verdict(plan: &Plan, cond: &Cond, every: bool, ex: &mut Exchange, fx: &mut Effects<'_>) -> bool {
+    match ex.req.is_ambiguous() {
+        true => holds(plan, cond, every, ex, fx),
+        false => eval(plan, cond, ex, fx),
+    }
+}
+
 /// A condition with what each of its tests looked at and whether it held. Every test is
 /// evaluated, also those a request never gets to because an earlier one settled the matter.
-fn explain(plan: &Plan, cond: &Cond, ex: &mut Exchange, fx: &mut Effects<'_>) -> Value {
-    let ok = eval(plan, cond, ex, fx);
+/// `every`: see [`met`].
+fn explain(
+    plan: &Plan,
+    cond: &Cond,
+    every: bool,
+    ex: &mut Exchange,
+    fx: &mut Effects<'_>,
+) -> Value {
+    let ok = verdict(plan, cond, every, ex, fx);
+    let every = every != matches!(cond, Cond::None(_));
     let (test, of) = match cond {
         Cond::Test(t) => return tested(t, ok, ex, fx),
         Cond::All(of) => ("all", of),
         Cond::Any(of) => ("any", of),
         Cond::None(of) => ("none", of),
     };
-    let of: Vec<Value> = of.iter().map(|c| explain(plan, c, ex, fx)).collect();
+    let of: Vec<Value> = of.iter().map(|c| explain(plan, c, every, ex, fx)).collect();
     json!({ "test": test, "ok": ok, "of": of })
 }
 
@@ -68,8 +106,8 @@ fn tested(t: &Test, ok: bool, ex: &mut Exchange, fx: &Effects<'_>) -> Value {
         (Some(lossy(&name.name)), got)
     };
     let (test, (name, got)) = match t {
-        Test::Path(_) => ("path", (None, lossy(ex.req.path().as_bytes()).into())),
-        Test::PathRegex { .. } => ("pathRegex", (None, lossy(ex.req.path().as_bytes()).into())),
+        Test::Path(_) => ("path", (None, paths(ex).into())),
+        Test::PathRegex { .. } => ("pathRegex", (None, paths(ex).into())),
         Test::Method(_) => ("method", (None, lossy(ex.req.method_bytes()).into())),
         Test::Header { name, .. } => ("header", header(ex, name)),
         Test::HeaderRegex { name, .. } => ("headerRegex", header(ex, name)),
@@ -96,6 +134,12 @@ fn tested(t: &Test, ok: bool, ex: &mut Exchange, fx: &Effects<'_>) -> Value {
         Some(name) => json!({ "test": test, "name": name, "got": got, "ok": ok }),
         None => json!({ "test": test, "got": got, "ok": ok }),
     }
+}
+
+/// The path, or all that origins read in it.
+fn paths(ex: &Exchange) -> String {
+    let paths: Vec<String> = ex.req.readings().map(lossy).collect();
+    paths.join(" or ")
 }
 
 fn candidates(probe: &FileProbe, ex: &mut Exchange) -> Vec<String> {
@@ -188,6 +232,8 @@ impl Before {
                 json!({ "kind": "limit", "shared": key.is_none(), "key": key })
             }
             Action::MaxBody(max) => json!({ "kind": "maxBody", "bytes": max }),
+            // What came of asking is written down when the server is asked.
+            Action::Auth(_) => json!({ "kind": "forwardAuth" }),
             Action::Answer(..) => match flow {
                 Flow::Answer(outcome) => answered(outcome, ex),
                 Flow::Next => Value::Null,
@@ -222,6 +268,7 @@ fn answered(outcome: &Outcome<'_>, ex: &Exchange) -> Value {
         }
         Outcome::Metrics => json!({ "kind": "answer", "with": "metrics" }),
         Outcome::AcmeChallenge => json!({ "kind": "answer", "with": "acmeChallenge" }),
+        Outcome::Auth(_) | Outcome::Answered => unreachable!("no terminal step ends so"),
     }
 }
 

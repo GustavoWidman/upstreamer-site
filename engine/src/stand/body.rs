@@ -5,6 +5,7 @@ use crate::files::FileBody;
 use crate::proto::h1::codec::{Framing, OutFraming};
 use crate::runtime::Core;
 use bytes::Bytes;
+use std::io;
 use std::marker::PhantomData;
 
 pub(crate) enum Body {
@@ -44,6 +45,11 @@ impl UpstreamBody {
 }
 
 impl Body {
+    /// No body here has bytes to read.
+    pub async fn next_chunk(&mut self, _: &Core) -> io::Result<Option<Bytes>> {
+        Ok(None)
+    }
+
     pub fn len(&self) -> Option<u64> {
         match self {
             Body::Empty => Some(0),
@@ -100,9 +106,17 @@ impl RequestBody<'_> {
         }
     }
 
-    /// The body of a request without content, for one of several attempts to forward it.
+    /// The body of a request without content, for one of several attempts to forward it. It is
+    /// framed as the client framed it.
     pub fn lend(&mut self) -> RequestBody<'_> {
-        RequestBody::Empty
+        match self {
+            RequestBody::Empty => RequestBody::Empty,
+            RequestBody::Sent {
+                framing,
+                replayable,
+                ..
+            } => RequestBody::sent(*framing, *replayable),
+        }
     }
 
     pub fn replayable(&self) -> bool {

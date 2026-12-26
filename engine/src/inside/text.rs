@@ -59,6 +59,10 @@ pub(crate) fn check_text(
         pools: plan.pools.len(),
         origins: plan.origins.len(),
         probed: plan.origins.iter().filter(|o| o.probe.is_some()).count(),
+        checks: sites
+            .iter()
+            .map(|s| count_steps(&s.routes, |action| matches!(action, Action::Auth(_))))
+            .sum(),
         limits: plan.limits.len(),
         limit_bytes: plan.limits.iter().map(|l| l.slots as usize * 8).sum(),
         cache_bytes: plan.cache.map_or(0, |store| store.size),
@@ -70,10 +74,10 @@ pub(crate) fn check_text(
         steps: sites
             .iter()
             .map(|s| {
-                count_steps(&s.routes)
+                count_steps(&s.routes, |_| true)
                     + s.errors
                         .iter()
-                        .map(|e| count_steps(&e.routes))
+                        .map(|e| count_steps(&e.routes, |_| true))
                         .sum::<usize>()
             })
             .sum(),
