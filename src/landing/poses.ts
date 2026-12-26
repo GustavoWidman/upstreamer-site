@@ -184,7 +184,8 @@ function takeApart({ wide, width, stage }: Layout): Pose {
     const scale = Math.min(view.height / 3.7, step / 1.56);
     Object.assign(at, { yaw: -1.08, pitch: 0.1, scale, gain: 1.2, shade: 0.5 });
     at.x = list.x + list.width / 2;
-    at.y = view.y + view.height / 2 + scale * 0.2;
+    // In the middle, or lower where that is far from the names.
+    at.y = view.y + Math.max(view.height / 2 + scale * 0.2, view.height - scale * 2);
   } else {
     step = list.height / count;
     const scale = Math.min(width * 0.152, step * 0.92);

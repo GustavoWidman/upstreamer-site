@@ -38,23 +38,28 @@ body:has(.machine[data-machine="on"]) .still {
 
 /* The install button of the header comes once the command of the opening has left. */
 .get {
-  display: none;
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-columns 0.3s var(--out),
+    margin 0.3s var(--out),
+    opacity 0.2s,
+    visibility 0.3s;
 }
 .get.shown {
-  display: flex;
-  animation: arrive 0.24s var(--out);
-}
-@keyframes arrive {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
+  grid-template-columns: 1fr;
+  margin-left: 6px;
+  opacity: 1;
+  visibility: visible;
 }
 .get button {
   display: grid;
+  min-width: 0;
+  overflow: hidden;
   height: 44px;
   align-items: center;
-  margin-left: 6px;
 }
 .get button span {
   grid-area: 1 / 1;
@@ -80,8 +85,16 @@ body:has(.machine[data-machine="on"]) .still {
   transform: scale(0.96);
 }
 /* On a phone the name makes room for it. */
+.header .name span {
+  max-width: 7em;
+  overflow: hidden;
+  transition:
+    max-width 0.3s var(--out),
+    opacity 0.15s;
+}
 .header:has(.get.shown) .name span {
-  display: none;
+  max-width: 0;
+  opacity: 0;
 }
 
 .landing {
@@ -590,7 +603,8 @@ body:has(.machine[data-machine="on"]) .still {
 
 @media (min-width: 600px) {
   .header:has(.get.shown) .name span {
-    display: block;
+    max-width: 7em;
+    opacity: 1;
   }
 }
 
@@ -613,7 +627,7 @@ body:has(.machine[data-machine="on"]) .still {
   .landing .fine {
     font-size: 16px;
   }
-  .get button {
+  .get.shown {
     margin-left: 12px;
   }
   .get button span {
@@ -694,7 +708,7 @@ body:has(.machine[data-machine="on"]) .still {
   .race {
     grid-area: 2 / 2;
     align-self: start;
-    max-width: 440px;
+    width: 410px;
   }
   .race p {
     font-size: 17px;
