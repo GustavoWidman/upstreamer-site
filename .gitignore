@@ -1,6 +1,6 @@
 /result*
 /.direnv
-/dist
+/dist*
 /.astro
 /target
 /engine/target

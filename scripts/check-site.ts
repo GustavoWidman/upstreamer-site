@@ -9,7 +9,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const dist = join(import.meta.dir, "../dist");
+const dist = join(import.meta.dir, "..", process.env.SITE_DIST ?? "dist");
 const work = await mkdtemp(join(tmpdir(), "upstreamer-site-"));
 const failures: string[] = [];
 
@@ -181,6 +181,10 @@ async function checkLinks(): Promise<number> {
   for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
     const { body, headers } = await get(path);
     if (!headers.get("content-type")?.startsWith("text/html")) continue;
+    expect(
+      !/<script(?![^>]*\ssrc=)/.test(body.toString()),
+      `${path} has a script the policy refuses`,
+    );
     for (const [, raw = ""] of body.toString().matchAll(/\s(?:href|src)="([^"]+)"/g)) {
       const url = new URL(raw.replaceAll("&amp;", "&").replaceAll("&#38;", "&"), origin + path);
       if (url.origin !== origin) continue;
