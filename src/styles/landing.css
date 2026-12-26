@@ -619,6 +619,21 @@ body:has(.machine[data-machine="on"]) .still {
     opacity: 1;
   }
 }
+/* The narrowest phones have no room for the button beside links of the usual width. */
+@media (max-width: 359px) {
+  .header:has(.get.shown) .name {
+    gap: 0;
+  }
+  .header:has(.get.shown) nav a {
+    padding: 0 5px;
+  }
+  .get.shown {
+    margin-left: 2px;
+  }
+  .get button span {
+    padding: 0 8px;
+  }
+}
 
 /* A window wider than it is tall: the machine and the text stand side by side. */
 @media (min-width: 900px) and (min-aspect-ratio: 23/20) {
