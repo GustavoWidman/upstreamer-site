@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Moves the site to the newest release of upstreamer: the flake input, whose source the docs, the
 # numbers and the playground are made of, and the program of nix/release.json. The flake's
-# `versions` check fails when the two are not the same release.
+# `versions` check fails when the two are not the same release. The toolchain upstreamer pins comes
+# along: the checksum of its manifest and the lockfile of its standard library.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -25,4 +26,15 @@ SUMS=$sums VERSION=$version bun -e '
   const release = { version: process.env.VERSION, sha256 };
   await Bun.write("nix/release.json", `${JSON.stringify(release, null, 2)}\n`);
 '
+
+raw=https://raw.githubusercontent.com
+channel=$(curl -fsSL "$raw/GustavoWidman/upstreamer/v$version/rust-toolchain.toml" |
+    sed -n 's/^channel = "\(.*\)"$/\1/p')
+manifest=$(mktemp)
+trap 'rm -f "$manifest"' EXIT
+curl -fsSLo "$manifest" "https://static.rust-lang.org/dist/channel-rust-$channel.toml"
+printf '{\n  "channel": "%s",\n  "sha256": "%s"\n}\n' \
+    "$channel" "$(nix hash file "$manifest")" >nix/toolchain.json
+curl -fsSLo nix/library.lock "$raw/rust-lang/rust/$channel/library/Cargo.lock"
+
 echo "upstreamer $version"
