@@ -232,8 +232,8 @@ class Container(Box):
         for tool in tools:
             self.engine_run("cp", "-a", tool, f"{self.name}:/usr/bin/")
         if init:
-            wait = "for _ in $(seq 100); do systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && exit; sleep 0.2; done; exit 1"
-            self.sh(wait, root=True)
+            wait = "for _ in $(seq 600); do systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded' && exit; sleep 0.2; done; exit 1"
+            self.sh(wait, root=True, patience=300)
         if user:
             self.home = f"/home/{user}"
             self.sh(f"useradd -m -s /bin/bash {user} 2>/dev/null || adduser -D {user}", root=True)

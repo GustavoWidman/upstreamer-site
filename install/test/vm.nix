@@ -112,7 +112,7 @@ let
         machine.succeed("printf '%s\\n' ${toString images} | xargs -P 4 -n 1 podman load --quiet --input")
         status, _ = machine.execute(
             "mkdir -p /tmp/screens /tmp/run && cd /tmp/run && set -o pipefail && "
-            "SCREENS=/tmp/screens JOBS=8 python3 ${install}/test/scenarios.py ${releases} "
+            "SCREENS=/tmp/screens JOBS=5 python3 ${install}/test/scenarios.py ${releases} "
             "--containers podman ${tools} ${only} 2>&1 | tee /tmp/log >/dev/console",
             timeout=1500,
         )
