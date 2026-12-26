@@ -19,6 +19,11 @@ export const FEATURES: Feature[] = [
   },
   { part: "housing", says: "certificates it gets and renews itself", href: "/docs/https" },
   {
+    part: "check",
+    says: "forward auth: a login in front of any app",
+    href: "/docs/forward-auth",
+  },
+  {
     part: "stator",
     says: "balancing by round robin, least requests, two choices or hash",
     href: "/docs/load-balancing",

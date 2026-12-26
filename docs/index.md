@@ -5,7 +5,7 @@ summary: A reverse proxy and web server in one program, set up with one small fi
 
 upstreamer stands between the internet and your apps. It accepts connections, terminates TLS, picks the site a request is for, and then forwards the request to an app, serves a file, or answers by itself.
 
-It speaks HTTP/1.1, HTTP/2, and HTTP/3. It gets and renews its own certificates. It balances load over several origins, checks their health, keeps their responses in memory, and limits how fast a client may ask.
+It speaks HTTP/1.1, HTTP/2, and HTTP/3. It gets and renews its own certificates. It balances load over several origins, checks their health, keeps their responses in memory, puts a login in front of them, and limits how fast a client may ask.
 
 Here is a whole config. It serves an app over HTTPS with a certificate from Let's Encrypt:
 

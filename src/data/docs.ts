@@ -10,6 +10,7 @@ export const DOCS = [
       "static-files",
       "load-balancing",
       "caching",
+      "forward-auth",
       "rate-limits",
       "body-limits",
       "errors",

@@ -374,6 +374,36 @@ export const accumulator = (): Solid =>
     shift(bigBolts(14, 1.01), 0, 0, 0.09),
   );
 
+/** Turns a solid by `angle` about the upright axis. */
+const leaning = (solid: Solid, angle: number): Solid =>
+  upright(upright(upright(turned(upright(solid), angle))));
+
+/** An iris in a bolted ring, whose leaves let a request through or do not. */
+export const check = (): Solid => {
+  const count = 7;
+  const bore = 0.3;
+  const rim = 0.86;
+  // A leaf lies between two sides of the opening, both drawn on to the rim. The leaf that starts
+  // at (bore, 0) stands along y.
+  const side = (toward: number): number => {
+    const angle = TAU / 4 + toward * (TAU / count / 2 - 0.05);
+    const along = bore * Math.cos(angle);
+    const length = Math.sqrt(along * along + rim * rim - bore * bore) - along;
+    return Math.atan2(length * Math.sin(angle), bore + length * Math.cos(angle));
+  };
+  const [from, to] = [side(-1), side(1)];
+  const edge = Array.from({ length: 5 }, (_, k): [number, number] => {
+    const angle = from + ((to - from) * k) / 4;
+    return [rim * Math.cos(angle) - bore, rim * Math.sin(angle)];
+  });
+  const leaf = shift(leaning(slab([[0, 0.02], ...edge], 0.025, -0.025), 0.26), bore, 0, 0);
+  return join(
+    ring(0.84, 1.12, 0.17, -0.17),
+    shift(bigBolts(12, 0.98), 0, 0, 0.17),
+    around(leaf, count, 0),
+  );
+};
+
 /** A step that answers from a directory: a stack of plates. */
 export const files = (): Solid =>
   join(

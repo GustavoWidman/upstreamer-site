@@ -63,6 +63,7 @@ const ASSEMBLIES = {
   manifold: alone(made.manifold, -0.5, 0.2),
   files: alone(made.files, -0.85, 0.3),
   accumulator: { yaw: -0.6, pitch: 0.24, upright: true, pieces: [{ make: vessel }] },
+  check: alone(made.check, -0.5, 0.2),
   wheel: alone(made.wheel, -0.45, 0.18),
   seal: alone(made.seal, -0.55, 0.24),
   coupling: alone(made.coupling, -0.85, 0.28),
