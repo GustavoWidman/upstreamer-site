@@ -19,6 +19,9 @@
   position: relative;
   min-width: 0;
 }
+.docs .footer {
+  padding-inline: 0;
+}
 [id] {
   scroll-margin-top: calc(var(--header) + 12px);
 }
@@ -144,7 +147,6 @@
 /* Code. */
 .code {
   position: relative;
-  margin-inline: calc(var(--side) * -0.5);
   border-radius: 8px;
   background: var(--well);
 }
@@ -467,6 +469,19 @@
     grid-template-columns: 200px minmax(0, 720px);
     gap: 0 clamp(32px, 5vw, 88px);
   }
+  /* The columns beside the text run past the footer, so that it never pushes them off the window. */
+  .docs .contents {
+    grid-area: 1 / 1 / span 2;
+  }
+  .docs main {
+    grid-area: 1 / 2;
+  }
+  .docs aside {
+    grid-area: 1 / 3 / span 2;
+  }
+  .docs .footer {
+    grid-area: 2 / 2;
+  }
   .header .find {
     gap: 8px;
     height: 40px;
@@ -560,9 +575,6 @@
   }
   .anchor:focus-visible {
     opacity: 1;
-  }
-  .code {
-    margin-inline: -20px;
   }
   .code pre {
     padding: 18px 20px;
