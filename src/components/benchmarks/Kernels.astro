@@ -1,44 +1,59 @@
 ---
-import { trimmed } from "../../benchmarks/compare";
-import type { Pair } from "../../benchmarks/kernels";
+import { times } from "../../benchmarks/compare";
+import type { Proxy, Rate } from "../../benchmarks/kernels";
 
 interface Props {
-  groups: { title: string; pairs: Pair[] }[];
+  groups: { title: string; proxies: Proxy[] }[];
 }
 
 const { groups } = Astro.props;
+const ratio = (more: Rate, less: Rate) => times(more, less, "requests");
 ---
 
-<div class="chart">
+<div class="chart kernels">
   <p class="against">
+    <span class="key">
+      <i class="them"></i>linux
+    </span>
     <span class="key">
       <i class="us"></i>epitaph
     </span>
     <span class="key">
-      <i class="them"></i>linux
+      <i class="own"></i>epitaph’s own calls
     </span>
   </p>
-  <div class="lanes large wide">
-    {groups.map(({ title, pairs }) => {
-      const most = Math.max(...pairs.map(({ epitaph }) => epitaph.value));
-      const at = (value: number) => Math.round((value / most) * 1000) / 10;
+  <div class="lanes large">
+    {groups.map(({ title, proxies }) => {
+      const most = Math.max(...proxies.map(({ epitaph, own = epitaph }) => own.value));
+      const at = ({ value }: Rate) => Math.round((value / most) * 1000) / 10;
       return (
         <section>
-          <h4>{title}</h4>
-          {pairs.map(({ name, linux, epitaph }) => (
+          <h4>
+            {title} <span>over linux</span>
+          </h4>
+          {proxies.map(({ name, linux, epitaph, own }) => (
             <div
-              class:list={["lane", !linux && "alone"]}
-              style={`--us:${at(epitaph.value)};--them:${at((linux ?? epitaph).value)}`}
+              class="lane"
+              style={`--them:${at(linux)};--us:${at(epitaph)};--own:${at(own ?? epitaph)}`}
             >
               <span class="name">{name}</span>
               <span class="track">
                 <i class="reach" />
+                {own && <i class="reach own" />}
                 <i class="them" />
                 <i class="us" />
-                <b class="them">{linux?.text}</b>
+                <b class="them">{linux.text}</b>
                 <b class="us">{epitaph.text}</b>
+                {own && (
+                  <>
+                    <i class="own" />
+                    <b class="step">{ratio(epitaph, linux)}</b>
+                    <b class="step own">{ratio(own, epitaph)}</b>
+                    <b class="own">{own.text}</b>
+                  </>
+                )}
               </span>
-              <output>{linux && `${trimmed(epitaph.value / linux.value)}×`}</output>
+              <output>{ratio(own ?? epitaph, linux)}</output>
             </div>
           ))}
         </section>
