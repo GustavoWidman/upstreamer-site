@@ -1,7 +1,7 @@
 //! `upstreamer run` on loopback, the origins behind it and the clients in front of it.
 
 use super::{Dir, program};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -26,10 +26,25 @@ pub fn headers(quiet: bool) -> &'static [(&'static str, &'static str)] {
     }
 }
 
-/// A port nothing listens on at the moment.
-pub fn free_port() -> u16 {
-    let socket = TcpListener::bind("127.0.0.1:0").expect("loopback has a port left");
+/// A listener on a port that no other caller got before. The programs of two tests could listen on
+/// one port at the same time, as they set `SO_REUSEPORT`, and would take each other's connections.
+fn listener() -> TcpListener {
+    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    loop {
+        let socket = TcpListener::bind("127.0.0.1:0").expect("loopback has a port left");
+        if GIVEN.lock().unwrap().insert(port_of(&socket)) {
+            return socket;
+        }
+    }
+}
+
+fn port_of(socket: &TcpListener) -> u16 {
     socket.local_addr().unwrap().port()
+}
+
+/// A port that nothing listens on, for one program of one test.
+pub fn free_port() -> u16 {
+    port_of(&listener())
 }
 
 /// The request heads that origins got since the last [`Seen::take`], with the origin's port.
@@ -86,8 +101,8 @@ pub fn auth_server(seen: &Seen, told: &Told) -> u16 {
 
 /// Answers every request with what `answer` makes of the server's port and the request's head.
 fn serve(seen: &Seen, answer: impl Fn(u16, &str) -> String + Clone + Send + 'static) -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("an origin's port");
-    let port = listener.local_addr().unwrap().port();
+    let listener = listener();
+    let port = port_of(&listener);
     let seen = seen.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
