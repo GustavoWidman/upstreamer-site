@@ -293,6 +293,10 @@
   min-width: 6.4em;
   white-space: normal;
 }
+.table.figures td:last-child:not([style*="right"]) {
+  min-width: 15em;
+  white-space: normal;
+}
 .table tr:target td {
   background: var(--well);
 }
@@ -426,8 +430,10 @@
     padding-right: 12px;
   }
   .table.figures :is(th, td:first-child, td:last-child) {
-    min-width: 5.2em;
     white-space: normal;
+  }
+  .table.figures :is(th, td:first-child, td:last-child[style*="right"]) {
+    min-width: 5.2em;
   }
   .table:is(.keys, .facts) :is(table, tbody, tr, td) {
     display: block;
