@@ -422,7 +422,7 @@ export function plan(layout: Layout, cellHeight: number, mostWashers: number): P
       return range.getBoundingClientRect().right;
     });
     const { x, scale } = poses.hero;
-    poses.hero.x += Math.max(0, Math.max(...headline) + 34 - (x - scale * 1.39));
+    poses.hero.x += Math.max(0, Math.max(...headline) + width * 0.04 - (x - scale * 1.39));
   }
   return { poses: { ...poses, speed, memory, parts: takeApart(layout) }, line, stacks };
 }

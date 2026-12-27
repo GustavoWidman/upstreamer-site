@@ -9,7 +9,7 @@ the landing page, the docs, a playground for configs, and the installer behind
 [upstreamer.guswid.com](https://upstreamer.guswid.com), it is a pile of static
 files, and upstreamer is what serves them.
 
-![the landing page: a turbine drawn in characters beside the words "a reverse proxy, machined from rust."](public/card.png)
+![the landing page: a turbine drawn in characters beside the words "a fast reverse proxy in rust. nginx had a good run."](public/card.png)
 
 ## one address, two answers
 

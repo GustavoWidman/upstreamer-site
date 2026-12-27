@@ -34,7 +34,7 @@ const canonical = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), SITE_URL).
     <meta property="og:image" content={new URL("/card.png", SITE_URL).href} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="a reverse proxy, machined from rust." />
+    <meta property="og:image:alt" content="a fast reverse proxy in rust. nginx had a good run." />
     <meta name="twitter:card" content="summary_large_image" />
     <slot name="head" />
   </head>
