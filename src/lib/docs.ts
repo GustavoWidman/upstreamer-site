@@ -22,6 +22,18 @@ export async function allDocs(): Promise<Doc[]> {
   return docs.toSorted((a, b) => DOC_ORDER.indexOf(a.id) - DOC_ORDER.indexOf(b.id));
 }
 
+/** Pages with a file of their own in `src/pages/docs`, for the charts in them. */
+export const WITH_CHARTS: readonly string[] = ["benchmarks"];
+
+/** A page, and the ones before and after it. */
+export async function docBeside(slug: string): Promise<{ doc: Doc; previous?: Doc; next?: Doc }> {
+  const docs = await allDocs();
+  const index = docs.findIndex((doc) => doc.id === slug);
+  const doc = docs[index];
+  if (!doc) throw new Error(`no page ${slug} in the docs`);
+  return { doc, previous: docs[index - 1], next: docs[index + 1] };
+}
+
 export interface DocGroup {
   title: string;
   pages: Doc[];

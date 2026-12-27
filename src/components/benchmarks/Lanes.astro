@@ -1,0 +1,69 @@
+---
+import { places, standing } from "../../benchmarks/compare";
+import type { Group } from "../../benchmarks/lanes";
+
+interface Props {
+  groups: Group[];
+  rival: string;
+  /** Whether a lane can be picked, for the plot under them. */
+  pick?: boolean;
+}
+
+const { groups, rival, pick = false } = Astro.props;
+const lanes = groups.flatMap((group) => group.lanes);
+const ticks = pick
+  ? ["0", "16k", "32k", "48k", "64k"].map((text, index) => ({ text, at: index * 25 }))
+  : [];
+---
+
+<div class:list={["lanes", pick && "large"]}>
+  {groups.map((group) => (
+    <section>
+      <h4>{group.title}</h4>
+      {group.lanes.map((lane) => {
+        const { us, them, times } = standing(lane, lanes, rival);
+        const Row = pick ? "label" : "div";
+        return (
+          <Row
+            class:list={["lane", !them && "alone"]}
+            data-lane={lane.id}
+            style={`--us:${us.at};--them:${them?.at ?? us.at}`}
+          >
+            {pick && (
+              <input
+                class="unseen"
+                type="radio"
+                name="climb"
+                value={lane.id}
+                checked={lane === lanes[0]}
+              />
+            )}
+            <span class="name">{lane.name}</span>
+            <span class="track">
+              {places(lane, lanes).map(({ at }) => (
+                <i class="other" style={`--at:${at}`} />
+              ))}
+              <i class="reach" />
+              <i class="them" />
+              <i class="us" />
+              {pick && (
+                <>
+                  <b class="them">{them?.text}</b>
+                  <b class="us">{us.text}</b>
+                </>
+              )}
+            </span>
+            <output>{times}</output>
+          </Row>
+        );
+      })}
+    </section>
+  ))}
+  {ticks.length > 0 && (
+    <div class="scale" aria-hidden="true">
+      {ticks.map(({ text, at }) => (
+        <span style={`--at:${at}`}>{text}</span>
+      ))}
+    </div>
+  )}
+</div>

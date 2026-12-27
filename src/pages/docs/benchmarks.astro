@@ -1,0 +1,43 @@
+---
+import { render } from "astro:content";
+
+import { CHART } from "../../benchmarks/folded";
+import { numbersOf, pageLoads, singles } from "../../benchmarks/lanes";
+import Against from "../../components/benchmarks/Against.astro";
+import Climb from "../../components/benchmarks/Climb.astro";
+import Lanes from "../../components/benchmarks/Lanes.astro";
+import Docs from "../../layouts/Docs.astro";
+import { benchmarks } from "../../lib/benchmarks";
+import { docBeside } from "../../lib/docs";
+import "../../styles/charts.css";
+
+const { doc, previous, next } = await docBeside("benchmarks");
+const { headings } = await render(doc);
+const [opening, middle, rest] = (doc.rendered?.html ?? "").split(CHART);
+
+const tests = benchmarks();
+const numbers = numbersOf(tests);
+const rival = "nginx";
+---
+
+<Docs doc={doc} headings={headings} previous={previous} next={next}>
+  <Fragment set:html={opening} />
+  <div class="chart" data-lanes="pages">
+    <Against rival={rival} name="pages" />
+    <Lanes groups={pageLoads(tests)} rival={rival} pick />
+    <Climb numbers={numbers} rival={rival} />
+  </div>
+  <Fragment set:html={middle} />
+  <div class="chart" data-lanes="single">
+    <Against rival={rival} name="single" />
+    <Lanes groups={singles(tests)} rival={rival} />
+    <p class="note">
+      the right end is the best number of each test. for memory that is the lowest.
+    </p>
+  </div>
+  <Fragment set:html={rest} />
+</Docs>
+<script type="application/json" id="numbers" set:html={JSON.stringify(numbers)} />
+<script>
+  import "../../scripts/benchmarks";
+</script>
