@@ -1,7 +1,8 @@
 /** Where a chart of the page goes in the Markdown of `docs/benchmarks.md`. */
 export const CHART = "<div data-chart></div>";
 
-const fold = (label: string, body: string) =>
+/** Markdown under a line that opens it. */
+export const fold = (label: string, body: string) =>
   `<details class="fold">\n<summary>\n\n${label}\n\n</summary>\n\n${body}\n\n</details>\n\n`;
 
 /**

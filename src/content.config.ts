@@ -6,6 +6,7 @@ import type { Loader } from "astro/loaders";
 import { z } from "astro/zod";
 
 import { folded } from "./benchmarks/folded";
+import { withKernelChart } from "./benchmarks/kernels";
 import { DOC_ORDER, REFERENCE } from "./data/docs";
 import { referenceMarkdown } from "./lib/reference";
 import { readSource } from "./lib/upstreamer";
@@ -28,7 +29,8 @@ function guide(file: string): Source {
   if (!parts) throw new Error(`docs/${file}: front matter must be a title and a summary`);
   const [, title = "", summary = "", markdown = ""] = parts;
   const slug = file.replace(/\.md$/, "");
-  return { slug, title, summary, markdown, source: markExamples(markdown) };
+  const source = markExamples(slug === "epitaph" ? withKernelChart(markdown) : markdown);
+  return { slug, title, summary, markdown, source };
 }
 
 /** A page made from one of upstreamer's documents. */

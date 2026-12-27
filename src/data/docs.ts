@@ -19,7 +19,7 @@ export const DOCS = [
       "kubernetes",
     ],
   },
-  { title: "Run it", pages: ["service", "upgrades", "observe", "nixos"] },
+  { title: "Run it", pages: ["service", "upgrades", "observe", "nixos", "epitaph"] },
   { title: "Move to it", pages: ["from-nginx", "from-caddy"] },
   { title: "Reference", pages: ["config", "how-it-works", "benchmarks"] },
 ] as const;

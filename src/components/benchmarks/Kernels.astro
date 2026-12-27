@@ -1,0 +1,48 @@
+---
+import { trimmed } from "../../benchmarks/compare";
+import type { Pair } from "../../benchmarks/kernels";
+
+interface Props {
+  groups: { title: string; pairs: Pair[] }[];
+}
+
+const { groups } = Astro.props;
+---
+
+<div class="chart">
+  <p class="against">
+    <span class="key">
+      <i class="us"></i>epitaph
+    </span>
+    <span class="key">
+      <i class="them"></i>linux
+    </span>
+  </p>
+  <div class="lanes large wide">
+    {groups.map(({ title, pairs }) => {
+      const most = Math.max(...pairs.map(({ epitaph }) => epitaph.value));
+      const at = (value: number) => Math.round((value / most) * 1000) / 10;
+      return (
+        <section>
+          <h4>{title}</h4>
+          {pairs.map(({ name, linux, epitaph }) => (
+            <div
+              class:list={["lane", !linux && "alone"]}
+              style={`--us:${at(epitaph.value)};--them:${at((linux ?? epitaph).value)}`}
+            >
+              <span class="name">{name}</span>
+              <span class="track">
+                <i class="reach" />
+                <i class="them" />
+                <i class="us" />
+                <b class="them">{linux?.text}</b>
+                <b class="us">{epitaph.text}</b>
+              </span>
+              <output>{linux && `${trimmed(epitaph.value / linux.value)}×`}</output>
+            </div>
+          ))}
+        </section>
+      );
+    })}
+  </div>
+</div>
