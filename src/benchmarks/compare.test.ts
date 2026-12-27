@@ -163,14 +163,20 @@ describe("the kernels", () => {
   test("are compared from the tables of the page", () => {
     const groups = kernelGroups(guide);
     expect(groups.map(({ title }) => title)).toEqual(["1 KiB responses", "1 MiB responses"]);
-    const [own, linux] = groups[0]?.pairs ?? [];
-    expect(own?.linux).toBeUndefined();
-    expect(linux).toEqual({
+    const [upstreamer, nginx] = groups[0]?.proxies ?? [];
+    expect(upstreamer).toEqual({
       name: "upstreamer",
-      linux: { text: "282k", value: 282_000 },
-      epitaph: { text: "479k", value: 479_000 },
+      linux: { text: "282k", value: 282_000, bound: "exact" },
+      epitaph: { text: "479k", value: 479_000, bound: "exact" },
+      own: { text: "698k", value: 698_000, bound: "exact" },
     });
-    expect(groups[1]?.pairs[0]?.epitaph.text).toBe("≥ 34.1k");
+    expect(nginx?.own).toBeUndefined();
+  });
+  test("say how many times as much one does, and that it could be more", () => {
+    const [small, large] = kernelGroups(guide).map(({ proxies }) => proxies[0]);
+    if (!small?.own || !large?.own) throw new Error("upstreamer has a build for Epitaph");
+    expect(times(small.own, small.epitaph, "requests")).toBe("1.5×");
+    expect(times(large.own, large.epitaph, "requests")).toBe("≥ 1.8×");
   });
   test("keep their tables, under the chart", () => {
     const page = withKernelChart(guide);

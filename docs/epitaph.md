@@ -11,21 +11,19 @@ There is also a build made for Epitaph, which uses calls that Linux does not hav
 
 Requests per second through each proxy, with one worker on one CPU:
 
-| 1 KiB responses | Linux | Epitaph |
-|---|--:|--:|
-| upstreamer, built for Epitaph | | 698,000 |
-| upstreamer | 282,000 | 479,000 |
-| nginx | 220,000 | 356,000 |
-| HAProxy | 203,000 | 319,000 |
+| 1 KiB responses | Linux | Epitaph | Epitaph's own calls |
+|---|--:|--:|--:|
+| upstreamer | 282,000 | 479,000 | 698,000 |
+| nginx | 220,000 | 356,000 | |
+| HAProxy | 203,000 | 319,000 | |
 
-| 1 MiB responses | Linux | Epitaph |
-|---|--:|--:|
-| upstreamer, built for Epitaph | | ≥ 34,100 |
-| upstreamer | 8,230 | 18,500 |
-| HAProxy | 5,940 | 10,300 |
-| nginx | 3,000 | 7,100 |
+| 1 MiB responses | Linux | Epitaph | Epitaph's own calls |
+|---|--:|--:|--:|
+| upstreamer | 8,230 | 18,500 | ≥ 34,100 |
+| HAProxy | 5,940 | 10,300 | |
+| nginx | 3,000 | 7,100 | |
 
-At 1 KiB, the build for Epitaph answers 2.5 times the requests of the Linux build on Linux. At 1 MiB, the app behind it ran out of CPU first.
+Each proxy is the same Linux program on both kernels. upstreamer's build for Epitaph makes the kernel's own calls instead. At 1 KiB, it answers 1.5 times the requests of the Linux build on the same kernel, and 2.5 times those of the Linux build on Linux. At 1 MiB, the app behind it ran out of CPU first.
 
 Each kernel ran in a virtual machine with four CPUs on the same Apple M6: Linux 7.3.9 and Epitaph 0.252. The proxy had one CPU and the app another. On the other two, 64 clients kept their connections open, over HTTP/1.1 without TLS. Each number is the median of five rounds.
 

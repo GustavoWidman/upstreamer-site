@@ -207,9 +207,6 @@
   color: var(--ink);
   font-weight: 500;
 }
-.wide .name {
-  color: var(--ink);
-}
 .scale {
   position: relative;
   height: 20px;
@@ -222,6 +219,49 @@
   position: absolute;
   left: calc(var(--at) * 1%);
   transform: translateX(-50%);
+}
+
+/* Two kernels. A ring is a Linux program on Epitaph, and a full dot makes the kernel's own calls. */
+.kernels .name {
+  color: var(--ink);
+}
+.kernels h4 {
+  display: flex;
+  justify-content: space-between;
+}
+.kernels i.us {
+  background: var(--ground);
+  border: 3.5px solid var(--hot);
+}
+.kernels .against i.us {
+  border-width: 2.5px;
+}
+.kernels .reach.own {
+  left: calc(var(--us) * 1%);
+  width: calc((var(--own) - var(--us)) * 1%);
+  background: var(--hot);
+}
+.kernels .track i.own:not(.reach) {
+  left: calc(var(--own) * 1%);
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  box-shadow: 0 0 0 2px var(--ground);
+  background: var(--hot);
+}
+.kernels b.own:not(.step) {
+  bottom: calc(50% + 10px);
+  left: calc(var(--own) * 1%);
+  color: var(--hot);
+  transform: translateX(calc(7px - 100%));
+}
+.kernels .step {
+  top: calc(50% + 10px);
+  left: calc((var(--them) + var(--us)) * 0.5%);
+  font-size: 17px;
+}
+.kernels .step.own {
+  left: calc((var(--us) + var(--own)) * 0.5%);
 }
 
 /* The picked test, as the load goes up. */
@@ -515,9 +555,6 @@
   .lanes.large .lane {
     grid-template-columns: 92px minmax(0, 1fr) 92px;
     padding: 0;
-  }
-  .lanes.wide .lane {
-    grid-template-columns: 208px minmax(0, 1fr) 76px;
   }
   .large .track {
     height: 64px;

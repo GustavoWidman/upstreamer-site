@@ -21,7 +21,8 @@ export const RIVALS = [
 ] as const;
 
 export type Kind = Test["kind"];
-export type Score = Pick<Result, "server" | "value" | "bound">;
+export type Amount = Pick<Result, "value" | "bound">;
+export type Score = Amount & Pick<Result, "server">;
 
 /** A row of a chart: one test, and what every server did in it. */
 export interface Lane {
@@ -86,7 +87,7 @@ export function placeOf(value: number, lane: Lane, end: number): number {
 }
 
 /** What can be said of the ratio when either number may be only a bound of the real one. */
-export function times(us: Score, them: Score, kind: Kind): string {
+export function times(us: Amount, them: Amount, kind: Kind): string {
   const [more, less] = kind === "memory" ? [them, us] : [us, them];
   const ratio = trimmed(more.value / less.value);
   const atLeast = more.bound === "atLeast" || less.bound === "below";
