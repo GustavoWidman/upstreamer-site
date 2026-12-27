@@ -109,6 +109,7 @@
   grid-column: 1 / -1;
   height: 22px;
   margin-inline: 7px;
+  container-type: inline-size;
 }
 .lane .track::before {
   content: "";
@@ -121,10 +122,28 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
-.track i {
+.track > * {
+  --to: var(--at);
   position: absolute;
+  left: calc(var(--to) * 1%);
+}
+.track > .them {
+  --to: var(--them);
+}
+.track > .us {
+  --to: var(--us);
+}
+.track > .own {
+  --to: var(--own);
+}
+.track > .reach {
+  --to: min(var(--us), var(--them));
+}
+.track > .reach.own {
+  --to: var(--us);
+}
+.track i {
   top: 50%;
-  left: calc(var(--at) * 1%);
   width: 8px;
   height: 8px;
   margin: -4px;
@@ -132,12 +151,12 @@
   background: #587a70;
 }
 .track .reach {
-  left: calc(min(var(--us), var(--them)) * 1%);
   width: calc(max(var(--us) - var(--them), var(--them) - var(--us)) * 1%);
   height: 2px;
   margin: -1px 0;
   border-radius: 0;
   background: var(--ink);
+  transform-origin: left;
   transition:
     left 0.42s var(--out),
     width 0.42s var(--out);
@@ -150,12 +169,10 @@
   box-shadow: 0 0 0 2px var(--ground);
 }
 .track .them {
-  left: calc(var(--them) * 1%);
   background: var(--ink);
   transition: left 0.42s var(--out);
 }
 .track .us {
-  left: calc(var(--us) * 1%);
   background: var(--hot);
 }
 .lane.alone :is(.reach, .them) {
@@ -178,7 +195,6 @@
   letter-spacing: -0.012em;
 }
 .track b {
-  position: absolute;
   font-size: 15px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -237,12 +253,10 @@
   border-width: 2.5px;
 }
 .kernels .reach.own {
-  left: calc(var(--us) * 1%);
   width: calc((var(--own) - var(--us)) * 1%);
   background: var(--hot);
 }
 .kernels .track i.own:not(.reach) {
-  left: calc(var(--own) * 1%);
   width: 14px;
   height: 14px;
   margin: -7px;
@@ -251,17 +265,16 @@
 }
 .kernels b.own:not(.step) {
   bottom: calc(50% + 10px);
-  left: calc(var(--own) * 1%);
   color: var(--hot);
   transform: translateX(calc(7px - 100%));
 }
 .kernels .step {
+  --to: (var(--them) + var(--us)) / 2;
   top: calc(50% + 10px);
-  left: calc((var(--them) + var(--us)) * 0.5%);
   font-size: 17px;
 }
 .kernels .step.own {
-  left: calc((var(--us) + var(--own)) * 0.5%);
+  --to: (var(--us) + var(--own)) / 2;
 }
 
 /* The picked test, as the load goes up. */
@@ -420,13 +433,13 @@
 /* The servers run to their places from the left, and the lines are drawn as the load goes up. */
 @keyframes arrive {
   from {
-    left: 0;
+    translate: calc(var(--to) * -1cqw);
   }
 }
 @keyframes stretch {
   from {
-    left: 0;
-    width: 0;
+    translate: calc(var(--to) * -1cqw);
+    scale: 0 1;
   }
 }
 @keyframes reveal {
@@ -442,26 +455,28 @@
     opacity: 0;
   }
 }
-.seen .track > :not(.reach) {
-  animation: arrive 0.8s var(--out) backwards;
-}
-.seen .track .reach {
-  animation: stretch 0.8s var(--out) backwards;
-}
-.seen .lane:nth-child(3) .track > * {
-  animation-delay: 0.05s;
-}
-.seen .lane:nth-child(4) .track > * {
-  animation-delay: 0.1s;
-}
-.seen .lane:nth-child(n + 5) .track > * {
-  animation-delay: 0.15s;
-}
-.plot.seen svg {
-  animation: reveal 1s var(--both) backwards;
-}
-.plot.seen > i {
-  animation: appear 0.3s 0.7s backwards;
+@media screen and (prefers-reduced-motion: no-preference) {
+  .track i {
+    animation: arrive 0.8s var(--out);
+  }
+  .track .reach {
+    animation-name: stretch;
+  }
+  .track b {
+    animation: appear 0.3s 0.3s backwards;
+  }
+  .plot svg {
+    animation: reveal 1s var(--both);
+  }
+  .plot > i {
+    animation: appear 0.3s 0.7s backwards;
+  }
+  /* A chart that waits below the window is empty, so nothing drawn is taken back. */
+  .waits :is(.track > *, svg),
+  .waits > i {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 /* What is under the pointer. */
