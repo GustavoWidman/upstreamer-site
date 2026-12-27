@@ -2,15 +2,17 @@
 import { render } from "astro:content";
 
 import Docs from "../../layouts/Docs.astro";
-import { allDocs } from "../../lib/docs";
+import { allDocs, docBeside, WITH_CHARTS } from "../../lib/docs";
 import type { Doc } from "../../lib/docs";
 
 export async function getStaticPaths() {
-  const docs = await allDocs();
-  return docs.map((doc, index) => ({
-    params: { slug: doc.id === "index" ? undefined : doc.id },
-    props: { doc, previous: docs[index - 1], next: docs[index + 1] },
-  }));
+  const docs = (await allDocs()).filter((doc) => !WITH_CHARTS.includes(doc.id));
+  return Promise.all(
+    docs.map(async ({ id }) => ({
+      params: { slug: id === "index" ? undefined : id },
+      props: await docBeside(id),
+    })),
+  );
 }
 
 interface Props {

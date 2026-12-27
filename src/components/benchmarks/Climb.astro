@@ -1,0 +1,76 @@
+---
+import { pathOf, plotOf, RIVALS, US } from "../../benchmarks/compare";
+import type { Numbers } from "../../benchmarks/lanes";
+import { drawTicks } from "../../benchmarks/ticks";
+
+interface Props {
+  numbers: Numbers;
+  rival: string;
+}
+
+const { numbers, rival } = Astro.props;
+const [lane] = numbers.pages;
+const climb = lane && numbers.climbs[lane.id];
+if (!lane || !climb) throw new Error("benchmarks: no page load to plot");
+const plot = plotOf(climb, "latency");
+const servers = [...RIVALS.filter((server) => server !== rival), rival, US];
+const kind = (server: string) => (server === US ? "us" : server === rival ? "them" : "other");
+const lineOf = (server: string) => plot.lines.find((line) => line.server === server);
+---
+
+<figure class="climb">
+  <figcaption>
+    <b data-title>{lane.title}</b>
+    <fieldset>
+      <legend class="unseen">what to plot</legend>
+      <label>
+        <input class="unseen" type="radio" name="measure" value="latency" checked />
+        <span>latency</span>
+      </label>
+      <label>
+        <input class="unseen" type="radio" name="measure" value="cpu" />
+        <span>cpu per request</span>
+      </label>
+      <label>
+        <input class="unseen" type="radio" name="measure" value="memory" />
+        <span>memory</span>
+      </label>
+    </fieldset>
+  </figcaption>
+  <div class="plot">
+    <div class="ticks" set:html={drawTicks(plot)} />
+    <svg
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      role="img"
+      aria-label="latency of the slowest 1% of requests at each load"
+    >
+      {servers.map((server) => {
+        const line = lineOf(server);
+        return (
+          <path
+            data-server={server}
+            class:list={[kind(server), !line && "none"]}
+            d={pathOf(line ?? { server, points: [[0, 100]] })}
+          />
+        );
+      })}
+    </svg>
+    {servers.map((server) => {
+      const [x, y] = lineOf(server)?.points.at(-1) ?? [0, 100];
+      return (
+        <i
+          data-end={server}
+          class:list={[kind(server), !lineOf(server) && "none"]}
+          style={`--x:${x};--y:${y}`}
+        >
+          <b>{server}</b>
+        </i>
+      );
+    })}
+  </div>
+  <p class="note">
+    <span data-note>the slowest 1 in 100 requests.</span> a line ends at the last load its server
+    kept up with, in requests per second.
+  </p>
+</figure>

@@ -1,0 +1,544 @@
+/* The charts of the docs: upstreamer in salmon, the server it is held against in cream. */
+.chart {
+  position: relative;
+  margin-top: 28px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.chart i {
+  font-style: normal;
+}
+.chart fieldset {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.chart label {
+  cursor: pointer;
+}
+.chart label:has(:focus-visible) {
+  outline: 2px solid var(--hot);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Which server to hold it against. The names are the legend of the chart as well. */
+.against {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+.against legend {
+  float: left;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0;
+  font-weight: 500;
+}
+.against legend > span {
+  color: var(--dim);
+  font-weight: 400;
+}
+.against i {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--hot);
+}
+.against label > span {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--dim);
+  transition: color 0.15s;
+}
+.against label i {
+  width: 0;
+  background: var(--ink);
+  transform: scale(0);
+  transition:
+    width 0.24s var(--out),
+    margin 0.24s var(--out),
+    transform 0.24s var(--out);
+}
+.against :checked + span {
+  color: var(--ink);
+  font-weight: 500;
+}
+.against :checked + span i {
+  width: 10px;
+  margin-right: 7px;
+  transform: none;
+}
+
+/* A lane for each test. Every server stands where its number puts it. */
+.lanes {
+  position: relative;
+  margin-top: 8px;
+}
+.lanes section + section {
+  margin-top: 22px;
+}
+.lanes h4 {
+  color: var(--dim);
+  font-size: 16px;
+  font-weight: 400;
+}
+.lane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 6px 0 4px;
+}
+.lane .track {
+  position: relative;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  height: 22px;
+  margin-inline: 7px;
+}
+.lane .track::before {
+  content: "";
+  position: absolute;
+  inset: 50% -7px auto;
+  border-top: 1px solid var(--edge);
+}
+.lane output {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.track i {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--at) * 1%);
+  width: 8px;
+  height: 8px;
+  margin: -4px;
+  border-radius: 50%;
+  background: #587a70;
+}
+.track .reach {
+  left: calc(min(var(--us), var(--them)) * 1%);
+  width: calc(max(var(--us) - var(--them), var(--them) - var(--us)) * 1%);
+  height: 2px;
+  margin: -1px 0;
+  border-radius: 0;
+  background: var(--ink);
+  transition:
+    left 0.42s var(--out),
+    width 0.42s var(--out);
+}
+.track .them,
+.track .us {
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  box-shadow: 0 0 0 2px var(--ground);
+}
+.track .them {
+  left: calc(var(--them) * 1%);
+  background: var(--ink);
+  transition: left 0.42s var(--out);
+}
+.track .us {
+  left: calc(var(--us) * 1%);
+  background: var(--hot);
+}
+.lane.alone :is(.reach, .them) {
+  visibility: hidden;
+}
+
+/* The page loads: larger, with their numbers, and one picked for the plot. */
+.lanes.large .lane {
+  padding: 8px 0 6px;
+}
+.large .name {
+  color: var(--dim);
+  transition: color 0.15s;
+}
+.large .track {
+  height: 56px;
+}
+.large output {
+  font-size: 24px;
+  letter-spacing: -0.012em;
+}
+.track b {
+  position: absolute;
+  font-size: 15px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.track b.us {
+  bottom: calc(50% + 10px);
+  width: auto;
+  height: auto;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--hot);
+}
+.track b.them {
+  top: calc(50% + 10px);
+  width: auto;
+  height: auto;
+  margin: 0;
+  background: none;
+  box-shadow: none;
+}
+.lane:has(:checked) .name {
+  color: var(--ink);
+  font-weight: 500;
+}
+.scale {
+  position: relative;
+  height: 20px;
+  margin: 2px 7px 0;
+  color: var(--dim);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.scale span {
+  position: absolute;
+  left: calc(var(--at) * 1%);
+  transform: translateX(-50%);
+}
+
+/* The picked test, as the load goes up. */
+.climb {
+  margin-top: 28px;
+}
+.climb figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 24px;
+}
+.climb figcaption b {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.climb fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+.climb figcaption span {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--dim);
+  transition: color 0.15s;
+}
+.climb :checked + span {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--hot);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+.plot {
+  --left: 52px;
+  position: relative;
+  height: 300px;
+  margin: 18px 10px 0 var(--left);
+  touch-action: pan-y;
+}
+.plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.plot path {
+  fill: none;
+  stroke: #46675e;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  transition: d 0.42s var(--out);
+}
+.plot path.them {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.plot path.us {
+  stroke: var(--hot);
+  stroke-width: 2.5;
+}
+.plot .none {
+  visibility: hidden;
+}
+.plot > i {
+  position: absolute;
+  left: calc(var(--x) * 1%);
+  top: calc(var(--y) * 1%);
+  width: 8px;
+  height: 8px;
+  margin: -4px;
+  border-radius: 50%;
+  background: #587a70;
+  transition:
+    left 0.42s var(--out),
+    top 0.42s var(--out);
+}
+.plot > i b {
+  display: none;
+}
+.plot > i:is(.us, .them) {
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  margin: -6px;
+  box-shadow: 0 0 0 2px var(--ground);
+}
+.plot > i.them {
+  background: var(--ink);
+}
+.plot > i.us {
+  z-index: 2;
+  background: var(--hot);
+}
+.plot > i:is(.us, .them) b {
+  position: absolute;
+  right: -2px;
+  bottom: 16px;
+  display: block;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 18px;
+  text-shadow:
+    0 0 4px var(--ground),
+    0 0 4px var(--ground),
+    0 0 8px var(--ground);
+}
+.ticks {
+  color: var(--dim);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ticks .y {
+  position: absolute;
+  top: calc(var(--at) * 1%);
+  right: 100%;
+  left: calc(var(--left) * -1);
+  line-height: 18px;
+  transform: translateY(-50%);
+}
+.ticks .y::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: var(--left);
+  width: calc(100cqw - var(--left));
+  border-top: 1px solid #1d3a34;
+}
+.ticks .x {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: calc(var(--at) * 1%);
+  transform: translateX(-50%);
+}
+.chart .note {
+  color: var(--dim);
+}
+.plot + .note {
+  margin-top: 40px;
+}
+.lanes + .note {
+  margin-top: 16px;
+}
+.climb {
+  container-type: inline-size;
+}
+
+/* The servers run to their places from the left, and the lines are drawn as the load goes up. */
+@keyframes arrive {
+  from {
+    left: 0;
+  }
+}
+@keyframes stretch {
+  from {
+    left: 0;
+    width: 0;
+  }
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(-20px 100% -20px -20px);
+  }
+  to {
+    clip-path: inset(-20px);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.seen .track > :not(.reach) {
+  animation: arrive 0.8s var(--out) backwards;
+}
+.seen .track .reach {
+  animation: stretch 0.8s var(--out) backwards;
+}
+.seen .lane:nth-child(3) .track > * {
+  animation-delay: 0.05s;
+}
+.seen .lane:nth-child(4) .track > * {
+  animation-delay: 0.1s;
+}
+.seen .lane:nth-child(n + 5) .track > * {
+  animation-delay: 0.15s;
+}
+.plot.seen svg {
+  animation: reveal 1s var(--both) backwards;
+}
+.plot.seen > i {
+  animation: appear 0.3s 0.7s backwards;
+}
+
+/* What is under the pointer. */
+.tip {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--ground);
+  font-size: 15px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.tip[hidden] {
+  display: none;
+}
+.tip p {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.tip b {
+  font-weight: 500;
+}
+
+/* What the document has in full, folded. */
+.fold {
+  border-top: 1px solid var(--edge);
+}
+.fold summary {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 12px 32px 12px 0;
+  cursor: pointer;
+  list-style: none;
+}
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+.fold summary::after {
+  content: "";
+  position: absolute;
+  top: 20px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--dim);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--out);
+}
+.fold[open] summary::after {
+  transform: translateY(4px) rotate(-135deg);
+}
+.fold summary > :is(h3, p) {
+  margin: 0;
+}
+.fold summary h3 {
+  font-size: 19px;
+}
+.fold summary p {
+  color: var(--dim);
+  font-size: 16px;
+  line-height: 1.35;
+}
+.prose .fold + .fold {
+  margin-top: 0;
+}
+.fold > :not(summary) {
+  margin-top: 16px;
+}
+.fold > :last-child {
+  margin-bottom: 32px;
+}
+
+@media (min-width: 640px) {
+  .lane {
+    grid-template-columns: 168px minmax(0, 1fr) 76px;
+    padding: 0;
+  }
+  .lane .track {
+    grid-row: 1;
+    grid-column: 2;
+    height: 36px;
+  }
+  .lanes.large .lane {
+    grid-template-columns: 92px minmax(0, 1fr) 92px;
+    padding: 0;
+  }
+  .large .track {
+    height: 64px;
+  }
+  .large output {
+    font-size: 28px;
+  }
+  .scale {
+    margin: 2px 99px 0;
+  }
+  .plot {
+    --left: 64px;
+    height: 360px;
+  }
+  .fold summary:has(p):has(h3) {
+    grid-template-columns: 172px minmax(0, 1fr);
+    align-items: baseline;
+  }
+}
+@media (max-width: 639px) {
+  .ticks .minor {
+    display: none;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .against label:hover > span,
+  .climb label:hover span,
+  .large .lane:hover .name {
+    color: var(--ink);
+  }
+  .fold summary:hover {
+    color: var(--hot);
+  }
+}
+@media (scripting: none) {
+  .against label:not(:has(:checked)),
+  .climb fieldset {
+    display: none;
+  }
+}
