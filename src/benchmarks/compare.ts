@@ -57,7 +57,7 @@ export function short(value: number): string {
 }
 
 /** One digit after the point below ten, unless it is a zero. */
-function trimmed(value: number): string {
+export function trimmed(value: number): string {
   return value >= 9.95 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, "");
 }
 

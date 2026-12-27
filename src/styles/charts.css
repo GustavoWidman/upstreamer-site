@@ -41,12 +41,22 @@
   color: var(--dim);
   font-weight: 400;
 }
+.against .key {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 500;
+}
 .against i {
   display: block;
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--hot);
+}
+.against i.them {
+  background: var(--ink);
 }
 .against label > span {
   display: flex;
@@ -196,6 +206,9 @@
 .lane:has(:checked) .name {
   color: var(--ink);
   font-weight: 500;
+}
+.wide .name {
+  color: var(--ink);
 }
 .scale {
   position: relative;
@@ -502,6 +515,9 @@
   .lanes.large .lane {
     grid-template-columns: 92px minmax(0, 1fr) 92px;
     padding: 0;
+  }
+  .lanes.wide .lane {
+    grid-template-columns: 208px minmax(0, 1fr) 76px;
   }
   .large .track {
     height: 64px;

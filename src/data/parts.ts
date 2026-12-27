@@ -22,6 +22,7 @@ export const PARTS: Record<string, PartName> = {
   upgrades: "shaft",
   observe: "gauge",
   nixos: "stator",
+  epitaph: "volute",
   "from-nginx": "coupling",
   "from-caddy": "coupling",
   config: "axle",

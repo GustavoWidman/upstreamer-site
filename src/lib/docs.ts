@@ -23,7 +23,7 @@ export async function allDocs(): Promise<Doc[]> {
 }
 
 /** Pages with a file of their own in `src/pages/docs`, for the charts in them. */
-export const WITH_CHARTS: readonly string[] = ["benchmarks"];
+export const WITH_CHARTS: readonly string[] = ["benchmarks", "epitaph"];
 
 /** A page, and the ones before and after it. */
 export async function docBeside(slug: string): Promise<{ doc: Doc; previous?: Doc; next?: Doc }> {

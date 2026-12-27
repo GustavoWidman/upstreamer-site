@@ -65,3 +65,7 @@ Without `tls.acme`, each virtual host gets a certificate from `security.acme` ov
 ## The rest of the config
 
 Routes take the same steps as [the config reference](/docs/config). Load balancing, health checks, and rate limits are keys of a step, so they need no options of their own. `services.upstreamer.settings` takes any top-level key.
+
+## On Epitaph's kernel
+
+A machine that runs [Epitaph](/docs/epitaph) beside NixOS gets a build made for that kernel, which answers more requests on the same CPU. The module picks it by itself.

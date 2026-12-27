@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
+import { readFileSync } from "node:fs";
+
 import { parseBenchmarks } from "../lib/benchmarks";
 import { readSource } from "../lib/upstreamer";
 import { pathOf, places, plotOf, RIVALS, short, standing, times, US } from "./compare";
 import type { Lane } from "./compare";
 import { CHART, folded } from "./folded";
+import { kernelGroups, withKernelChart } from "./kernels";
 import { numbersOf } from "./lanes";
 
 const markdown = readSource("docs/benchmarks.md");
@@ -152,5 +155,26 @@ describe("the folded document", () => {
       .split("\n")
       .filter((line) => !lines.has(line));
     expect(lost).toEqual([]);
+  });
+});
+
+describe("the kernels", () => {
+  const guide = readFileSync(new URL("../../docs/epitaph.md", import.meta.url), "utf8");
+  test("are compared from the tables of the page", () => {
+    const groups = kernelGroups(guide);
+    expect(groups.map(({ title }) => title)).toEqual(["1 KiB responses", "1 MiB responses"]);
+    const [own, linux] = groups[0]?.pairs ?? [];
+    expect(own?.linux).toBeUndefined();
+    expect(linux).toEqual({
+      name: "upstreamer",
+      linux: { text: "282k", value: 282_000 },
+      epitaph: { text: "479k", value: 479_000 },
+    });
+    expect(groups[1]?.pairs[0]?.epitaph.text).toBe("≥ 34.1k");
+  });
+  test("keep their tables, under the chart", () => {
+    const page = withKernelChart(guide);
+    expect(page.split(CHART)).toHaveLength(2);
+    expect(page).toContain("| upstreamer | 8,230 | 18,500 |");
   });
 });

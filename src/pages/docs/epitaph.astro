@@ -1,0 +1,23 @@
+---
+import { render } from "astro:content";
+
+import { CHART } from "../../benchmarks/folded";
+import { kernelGroups } from "../../benchmarks/kernels";
+import Kernels from "../../components/benchmarks/Kernels.astro";
+import Docs from "../../layouts/Docs.astro";
+import { docBeside } from "../../lib/docs";
+import "../../styles/charts.css";
+
+const { doc, previous, next } = await docBeside("epitaph");
+const { headings } = await render(doc);
+const [opening, rest] = (doc.rendered?.html ?? "").split(CHART);
+---
+
+<Docs doc={doc} headings={headings} previous={previous} next={next}>
+  <Fragment set:html={opening} />
+  <Kernels groups={kernelGroups(doc.body ?? "")} />
+  <Fragment set:html={rest} />
+</Docs>
+<script>
+  import "../../scripts/seen";
+</script>
