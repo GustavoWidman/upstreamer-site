@@ -155,7 +155,7 @@ function look(key: string): Look {
   const rate = meters.ran.rate(time) + meters.refused.rate(time);
   const since = time - Math.max(meters.ran.last, meters.refused.last);
   const flash = Math.exp(-since / FLASH) * 0.5;
-  const heat = heatAt(rate, 7);
+  const heat = traffic.emptied(key) ? 0 : heatAt(rate, 7);
   return { heat, light: (0.74 + 0.3 * heat + flash) * chosen };
 }
 
@@ -209,6 +209,12 @@ const shaft = new Shaft($(".machine"), list, drawing, {
       say(`${origin} is ${condition}`);
     }
     if (mode === "request") void send();
+    count();
+    drawing.wake();
+  },
+  purge() {
+    traffic.purge();
+    say("the cache is empty");
     count();
     drawing.wake();
   },
@@ -775,6 +781,10 @@ function countStep({ key, step }: Row, time: number): void {
   }
   shaft.count(key, perSecond(ran), refused ? `${perSecond(refused)} refused` : "");
   const cache = cacheOf(step.action);
+  if (traffic.emptied(key)) {
+    shaft.countKept(key, "empty", "");
+    return;
+  }
   const [hit, stale] = [meters?.hit.rate(time) ?? 0, meters?.stale.rate(time) ?? 0];
   shaft.countKept(
     key,

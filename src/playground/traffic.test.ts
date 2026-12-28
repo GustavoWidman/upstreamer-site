@@ -568,6 +568,41 @@ describe("the response cache", () => {
     expect(all(made)).toBe(3);
   });
 
+  test("a purge empties the cache, and one request fetches again for all", () => {
+    const made = traffic(rules);
+    run(made, cached(), 10, 1);
+    expect(all(made)).toBe(1);
+    made.purge();
+    expect(made.emptied("proxy")).toBe(true);
+    run(made, cached(), 10, 1);
+    expect(all(made)).toBe(2);
+    expect(made.emptied("proxy")).toBe(false);
+  });
+
+  test("a purge while every origin is down leaves nothing to answer with", () => {
+    const made = traffic(rules);
+    const day = kept(0, 86_400);
+    run(made, day, 10, 1);
+    down(made);
+    run(made, day, 10, 6);
+    expect([...made.statuses.keys()]).toEqual([200]);
+    made.purge();
+    const before = made.statuses.get(200);
+    run(made, day, 10, 1);
+    expect([made.statuses.get(200), made.statuses.get(502)]).toEqual([before, 10]);
+  });
+
+  test("a response that was on its way when the cache was purged is not stored", () => {
+    const made = traffic(rules);
+    made.put("a", "slow");
+    made.send(cached());
+    made.advance(0.2);
+    made.purge();
+    made.send(cached());
+    made.advance(0.3);
+    expect([asked(made, "a"), asked(made, "b")]).toEqual([1, 1]);
+  });
+
   const long = cached({ fresh: { ttl: 600, staleWhileRevalidate: 0, staleIfError: 0 } });
   /** What the origins were asked in all, after one more request under each of the rules. */
   const reloaded = (first: Rules, ...then: Rules[]) => {

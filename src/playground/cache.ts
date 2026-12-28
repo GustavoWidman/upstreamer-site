@@ -19,7 +19,7 @@ export interface Fill<R> {
   readonly key: string;
   readonly url: string | null;
   readonly waiting: Set<R>;
-  /** Something changed at this URL since the request was sent, so its response is not stored. */
+  /** Its URL was removed since the request was sent, so its response is not stored. */
   outdated: boolean;
 }
 
@@ -60,10 +60,19 @@ export class Store<R> {
     return waited;
   }
 
-  /** Removes the responses of a URL that a request has changed. */
-  invalidate(url: string): void {
-    for (const [key, one] of this.kept) if (one.url === url) this.kept.delete(key);
-    for (const fill of this.fills.values()) if (fill.url === url) fill.outdated = true;
+  get empty(): boolean {
+    return this.kept.size === 0;
+  }
+
+  /** Removes the responses of a URL, or all of them. New requests wait for none under way. */
+  remove(url?: string): void {
+    const gone = (one: { url: string | null }) => url === undefined || one.url === url;
+    for (const [key, one] of this.kept) if (gone(one)) this.kept.delete(key);
+    for (const [key, fill] of this.fills) {
+      if (!gone(fill)) continue;
+      fill.outdated = true;
+      this.fills.delete(key);
+    }
   }
 
   /** Forgets the requests under way, and keeps the responses. */

@@ -271,13 +271,29 @@
 .row .part {
   align-self: stretch;
 }
+.row .words {
+  min-width: 0;
+  padding-left: calc(var(--depth, 0) * 14px);
+}
 .row .main {
   display: flex;
+  position: relative;
   flex-direction: column;
   justify-content: center;
-  min-width: 0;
+  width: 100%;
   min-height: 44px;
-  padding-left: calc(var(--depth, 0) * 14px);
+}
+/* With a line under it, it can be pressed above its words. */
+.row .main:has(+ .kept:not([hidden])) {
+  min-height: 0;
+}
+.row .main::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.row .main:has(+ .kept:not([hidden]))::after {
+  top: -14px;
 }
 .row .name,
 .row .why {
@@ -317,6 +333,15 @@
   font-variant-numeric: tabular-nums;
 }
 .row .kept[hidden] {
+  display: none;
+}
+/* As wide as most numbers are, so that the button stays where it is. */
+.row .numbers {
+  display: flex;
+  column-gap: 1ch;
+  min-width: 7ch;
+}
+.play[data-mode="request"] .purge {
   display: none;
 }
 .row .kept em {
@@ -405,7 +430,8 @@
 }
 @media (hover: hover) {
   .wheel button:hover code,
-  .crowd:hover {
+  .crowd:hover,
+  .purge:hover {
     text-decoration-color: var(--hot);
   }
   .tools button:hover,
@@ -501,7 +527,8 @@
   letter-spacing: -0.03em;
   line-height: 0.9;
 }
-.crowd {
+.crowd,
+.purge {
   position: relative;
   text-decoration: underline;
   text-decoration-color: var(--edge);
@@ -509,7 +536,8 @@
   text-underline-offset: 4px;
   white-space: nowrap;
 }
-.crowd::after {
+.crowd::after,
+.purge::after {
   content: "";
   position: absolute;
   inset: -11px -12px;
@@ -897,9 +925,11 @@
     column-gap: 24px;
     min-height: clamp(48px, calc((100cqh - 112px) / var(--count, 4)), 150px);
   }
+  .row .words {
+    padding-left: calc(var(--depth, 0) * 20px);
+  }
   .row .main {
     min-height: 0;
-    padding-left: calc(var(--depth, 0) * 20px);
   }
   .row .name {
     font-size: 21px;
@@ -909,7 +939,7 @@
     font-size: 19px;
   }
   /* The axle runs beside the part, so the words of the step stand above it. */
-  .row:has(.wheels) .main {
+  .row:has(.wheels) .words {
     align-self: start;
     padding-top: 10px;
   }
