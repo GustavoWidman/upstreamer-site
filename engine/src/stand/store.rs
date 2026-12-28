@@ -29,15 +29,50 @@ pub(crate) struct OnDisk {
     pub token: Option<Token>,
 }
 
-/// What an upgrade hands over to find the store by. No process came before this one.
+/// What the process before this one leaves of its cache. There was none, so all of it is missing.
+#[derive(Default)]
+pub(crate) struct Left {
+    pub token: Option<Token>,
+    pub stream: Option<UnixStream>,
+    pub ear: Option<Arc<Ear>>,
+}
+
+/// What an upgrade hands over to find the store by.
 pub(crate) enum Token {}
 
-/// What a store on disk writes of a response into its index, which none here has.
+/// Where the process before this one sends what it has.
+pub(crate) enum UnixStream {}
+
+/// Hears what the process before this one says.
+pub(crate) struct Ear;
+
+impl Ear {
+    pub fn new() -> Arc<Ear> {
+        Arc::new(Ear)
+    }
+
+    pub fn has_ended(&self) -> bool {
+        true
+    }
+}
+
+/// A store's end of that.
+pub(crate) struct Inbound;
+
+impl Inbound {
+    pub fn new(_: &Arc<Ear>, _: bool) -> Inbound {
+        Inbound
+    }
+}
+
+/// What a store writes of a response for another process, which none here has.
 #[allow(dead_code)]
 pub(crate) trait Meta: Sized {
     const LEN: usize;
     fn write(&self, out: &mut Vec<u8>);
     fn read(bytes: &[u8]) -> Option<Self>;
+    fn variant(head: &[u8]) -> Option<&[u8]>;
+    fn travels(key: &[u8]) -> bool;
 }
 
 pub(crate) struct Store<M>(PhantomData<M>);
@@ -46,11 +81,11 @@ impl Store<Freshness> {
     /// The smallest budget a store works with.
     pub const MIN_BUDGET: u64 = 8 * 1024 * 1024;
 
-    pub fn new(_: u64) -> io::Result<Arc<Self>> {
+    pub fn new(_: u64, _: Option<Inbound>) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Store(PhantomData)))
     }
 
-    pub fn on_disk(_: OnDisk) -> io::Result<Arc<Self>> {
+    pub fn on_disk(_: OnDisk, _: Option<Inbound>) -> io::Result<Arc<Self>> {
         Ok(Arc::new(Store(PhantomData)))
     }
 
@@ -71,6 +106,11 @@ impl Store<Freshness> {
     pub fn remove(&self, object: &Object<Freshness>) {
         match object.0 {}
     }
+
+    /// No process has taken over from this one.
+    pub fn tell(&self, _: &[u8]) {}
+
+    pub fn withdraw(&self, _: u64, _: u64) {}
 
     /// No other request is on its way, so each one leads.
     pub fn fill(
@@ -142,6 +182,10 @@ impl Object<Freshness> {
         match self.0 {}
     }
 
+    pub fn version(&self) -> u64 {
+        match self.0 {}
+    }
+
     pub fn body(&self) -> Stored {
         match self.0 {}
     }
@@ -205,6 +249,11 @@ pub(crate) enum Ended {
 pub(crate) struct FillGuard<M>(PhantomData<M>);
 
 impl FillGuard<Freshness> {
+    /// Each is the first fill of its store.
+    pub fn version(&self) -> u64 {
+        1
+    }
+
     /// What a purge would know the response by. None comes while a request is traced.
     pub fn asked(&self, _: Vec<u8>) {}
 
@@ -230,6 +279,9 @@ impl FillGuard<Freshness> {
     ) -> bool {
         match stale.0 {}
     }
+
+    /// Nothing older is stored, and no process before this one sends any.
+    pub fn outdate(&self) {}
 
     pub fn fail(self) {}
     pub fn refuse(self) {}
