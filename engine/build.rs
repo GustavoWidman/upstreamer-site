@@ -248,6 +248,7 @@ const MODULES: &[Module] = &[
     items(
         "cache/mod.rs",
         "mod answer;
+         mod compressed;
          mod copy;
          pub(crate) mod policy;
          mod purge;
@@ -260,7 +261,7 @@ const MODULES: &[Module] = &[
          use crate::plan::{Plan, StoreSpec};
          use policy::Freshness;
          use std::sync::Arc;
-         use store::{Local, OnDisk, Store, Token};",
+         use store::{Ear, Inbound, Left, Local, OnDisk, Store};",
         &[
             "struct Cache",
             "const FILES",
@@ -271,6 +272,7 @@ const MODULES: &[Module] = &[
         &[],
     ),
     items("cache/purge.rs", "", &["fn split_url"], &[]),
+    items("cache/compressed.rs", "", &["const KEY", "fn is_key"], &[]),
     items(
         "cache/copy.rs",
         "use super::policy::Freshness;
@@ -316,7 +318,10 @@ const MODULES: &[Module] = &[
             "struct Query",
             "fn lookup",
             "fn fetch",
-            "fn invalidates",
+            "fn is_safe",
+            "struct Change",
+            "impl Change",
+            "impl Drop for Change",
             "fn sent_host",
             "fn write_uri",
             "fn url",

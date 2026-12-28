@@ -25,6 +25,7 @@ use crate::stand::interim::Interim;
 use crate::stand::metrics::Counters;
 use crate::stand::pool::Pools;
 use crate::stand::runtime::Clock;
+use crate::stand::store::Left;
 use crate::upstream::health::hold_out;
 use crate::upstream::{Registry, Upstreams};
 use base64ct::{Base64, Encoding};
@@ -321,7 +322,8 @@ fn traced(plan: Arc<Plan>, map: &Value, request: &Request, now: i64) -> Value {
     let auth = told(&plan, request, &mut notes);
     let snap = Rc::new(CoreSnapshot {
         limits: Limiters::carry(&plan, None),
-        cache: Cache::carry(&plan, None, None).map(|cache| Rc::new(CoreCache::new(cache))),
+        cache: Cache::carry(&plan, None, &mut Left::default())
+            .map(|cache| Rc::new(CoreCache::new(cache))),
         metrics: plan.metrics.then_some(Counters),
         plan,
         upstreams,
