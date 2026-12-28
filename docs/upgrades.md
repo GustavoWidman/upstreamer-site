@@ -28,6 +28,8 @@ If the version that is running is older than 0.19.1, do not reload such a servic
 
 Rate limits start with a full allowance, the response cache starts empty unless it is [on disk](/docs/caching#keep-it-on-disk), origins start healthy, and metric counters start at zero. A plain config reload keeps all of these.
 
+An upgrade from a version older than 0.21.0 empties a cache on disk, once.
+
 ## Go back
 
 A downgrade is the same operation with an older program. Check your config with the older program first, because it may not know a key you use:
