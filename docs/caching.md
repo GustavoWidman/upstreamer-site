@@ -135,7 +135,7 @@ proxy.cache = true
 
 All sites share one cache. Without `size`, it takes up to 256 MiB of memory. When it is full, the oldest responses go first, except those that were used since they were stored.
 
-A reload keeps the cache. A restart or an upgrade starts with an empty one.
+A reload keeps the cache, and so does [an upgrade](/docs/upgrades). A restart starts with an empty one.
 
 ## Keep it on disk
 
@@ -152,7 +152,7 @@ proxy.to = "http://127.0.0.1:3000"
 proxy.cache = true
 ```
 
-The cache can now be larger than your memory, and a restart or an upgrade keeps it. A crash or a power cut empties it.
+The cache can now be larger than your memory, and a restart keeps it too. A crash or a power cut empties it.
 
 [The systemd unit](/docs/service) and [the NixOS module](/docs/nixos) make this directory for the service alone. Nobody else may write to it, because they could then choose what your visitors get.
 
