@@ -106,9 +106,9 @@ upstreamer keeps the compressed copy beside the page. It compresses a page once 
 A successful `POST`, `PUT`, `PATCH`, or `DELETE` to an address removes what is stored for it. After a change that upstreamer does not see, such as a deploy, remove the pages yourself:
 
 ```sh
-sudo upstreamer purge https://app.example.com/blog/post
-sudo upstreamer purge 'https://app.example.com/blog/*'
 sudo upstreamer purge --all
+sudo upstreamer purge https://example.com/blog/post
+sudo upstreamer purge 'https://example.com/blog/*'
 ```
 
 Write the address as a visitor's browser sends it. A `*` at the end takes every address that starts so, and the quotes keep your shell from reading it. Once the command returns, no new request gets what it removed. Copies that browsers have stay there.
