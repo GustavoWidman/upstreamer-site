@@ -47,6 +47,7 @@ pub(crate) mod proxy {
             body: Body::Empty,
             upgrade: None,
             local: false,
+            original: None,
         };
         Ok(())
     }

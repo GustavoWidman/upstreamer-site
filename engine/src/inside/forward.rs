@@ -61,6 +61,7 @@ pub(crate) async fn forward(
             body: Body::Upstream(UpstreamBody::default()),
             upgrade: None,
             local: false,
+            original: None,
         };
         if !attempts.retry(core, snap, replay, id, Ok(resp)) {
             return Ok(());

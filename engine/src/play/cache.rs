@@ -73,6 +73,7 @@ fn kept(rules: &CachePlan) -> Option<Freshness> {
     let arrival = Arrival {
         requested: 0,
         received: 0,
+        delay: 0,
         until_close: false,
     };
     match policy::storable(asked, &ResponseHead::new(ANSWER), &defaults, arrival) {
