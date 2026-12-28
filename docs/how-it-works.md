@@ -15,6 +15,8 @@ Each CPU core runs one thread with its own listening socket, its own connections
 
 This has a visible consequence. `leastRequests` and `p2c` count the requests in flight on their own thread, not on the whole server. Rate limits and the [response cache](/docs/caching) are the exceptions. A limit is exact over all threads, and what one thread stored answers requests on every other.
 
+When more visitors come than a thread can serve, it finishes the connections it has before it takes new ones. The new ones wait their turn, so a flood does not fill the memory.
+
 ## One path for every protocol
 
 HTTP/1.1, HTTP/2, and HTTP/3 each fill in the same request and then run the same code. A route therefore behaves the same whichever protocol the browser picked.

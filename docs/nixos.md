@@ -45,6 +45,8 @@ The module writes the config, opens the firewall, and runs `upstreamer check` wh
 
 A switch reloads the service, whether the config or the program changed. If upstreamer refuses the new config, the switch fails and the old one serves on.
 
+For commands such as [`purge`](/docs/caching#remove-a-page), the program is `/etc/upstreamer/upstreamer`.
+
 ## Certificates from the NixOS ACME module
 
 Without `tls.acme`, each virtual host gets a certificate from `security.acme` over DNS-01, which also covers wildcards:

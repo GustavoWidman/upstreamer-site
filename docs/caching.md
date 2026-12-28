@@ -88,9 +88,34 @@ proxy.cache.by = ["{header.X-Theme}"]
 
 `by` takes any [placeholder](/docs/config#templates), such as `{remote_host}` for the client's address.
 
+## Compress a page once
+
+```toml
+[[sites.routes]]
+encode = ["zstd", "br", "gzip"]
+
+[[sites.routes]]
+proxy.to = "http://127.0.0.1:3000"
+proxy.cache = true
+```
+
+upstreamer keeps the compressed copy beside the page. It compresses a page once for each encoding, and not again for every visitor.
+
 ## Remove a page
 
-A successful `POST`, `PUT`, `PATCH`, or `DELETE` to an address removes what is stored for it. No command removes a single page. To empty the whole cache, restart upstreamer. One [on disk](#keep-it-on-disk) takes a step more.
+A successful `POST`, `PUT`, `PATCH`, or `DELETE` to an address removes what is stored for it. After a change that upstreamer does not see, such as a deploy, remove the pages yourself:
+
+```sh
+sudo upstreamer purge https://app.example.com/blog/post
+sudo upstreamer purge 'https://app.example.com/blog/*'
+sudo upstreamer purge --all
+```
+
+Write the address as a visitor's browser sends it. A `*` at the end takes every address that starts so, and the quotes keep your shell from reading it. Once the command returns, no new request gets what it removed. Copies that browsers have stay there.
+
+The command asks the running service on its reload socket, which [the systemd unit](/docs/service) and [the NixOS module](/docs/nixos) set up. No request over the network can purge. If your socket is elsewhere, add `--reload-socket PATH`.
+
+A page whose path a step [rewrites](/docs/routes) can have a second address. The reference says [which one to give](/docs/config#removing-what-is-stored).
 
 ## Choose its size
 
@@ -131,12 +156,6 @@ The cache can now be larger than your memory, and a restart or an upgrade keeps 
 
 Each stored response still takes about a kilobyte of memory. The default of 64 MiB is enough for some 60,000 of them. `cache.memory` changes it.
 
-While upstreamer is stopped, it does not see what your app changes. To start with an empty cache:
-
-```sh
-sudo systemctl stop upstreamer
-sudo systemctl clean --what=cache upstreamer
-sudo systemctl start upstreamer
-```
+While upstreamer is stopped, it does not see what your app changes. If something changed, [empty the cache](#remove-a-page) after the start. The files stay on the disk until their room is needed.
 
 The reference has [every rule](/docs/config#response-cache).
