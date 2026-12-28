@@ -3,8 +3,12 @@
 //! what upstreamer does with one is compiled to nothing. One on disk is no different: the first
 //! request finds its directory empty.
 
+use crate::body::Body;
+use crate::cache::CoreCache;
 use crate::cache::policy::Freshness;
+use crate::encode::Encoding;
 use crate::play::tape;
+use crate::runtime::Core;
 use std::convert::Infallible;
 use std::hash::{DefaultHasher, Hasher};
 use std::io;
@@ -141,6 +145,20 @@ impl Object<Freshness> {
     }
 }
 
+/// The stored response that `encode` keeps a compressed copy beside.
+#[allow(dead_code)]
+pub(crate) struct Original {
+    pub object: Rc<Object<Freshness>>,
+    pub cache: Rc<CoreCache>,
+    pub core: Rc<Core>,
+}
+
+impl Original {
+    pub fn compressed(&self, _: Encoding, _: &Body) -> Option<Body> {
+        match self.object.0 {}
+    }
+}
+
 /// The body of a stored response. Upstreamer's code has an arm for each.
 #[allow(dead_code)]
 pub(crate) enum Stored {
@@ -185,6 +203,9 @@ pub(crate) enum Ended {
 pub(crate) struct FillGuard<M>(PhantomData<M>);
 
 impl FillGuard<Freshness> {
+    /// What a purge would know the response by. None comes while a request is traced.
+    pub fn asked(&self, _: Vec<u8>) {}
+
     pub fn head(&mut self, _: &[u8], freshness: Freshness, _: Option<usize>) -> bool {
         tape::cached(|cached| cached.stored = Some(freshness));
         true
@@ -216,6 +237,10 @@ pub(crate) struct Instant;
 impl Instant {
     pub fn now() -> Instant {
         Instant
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        Duration::ZERO
     }
 }
 

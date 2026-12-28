@@ -249,8 +249,9 @@ const MODULES: &[Module] = &[
         "mod answer;
          mod copy;
          pub(crate) mod policy;
+         mod purge;
          mod record;
-         pub(crate) use crate::stand::store;
+         pub(crate) use crate::stand::store::{self, Original};
          pub(crate) use answer::{fetch, lookup};
          pub(crate) use copy::Filling;
          use crate::plan::{Plan, StoreSpec};
@@ -266,6 +267,7 @@ const MODULES: &[Module] = &[
         ],
         &[],
     ),
+    items("cache/purge.rs", "", &["fn split_url"], &[]),
     items(
         "cache/copy.rs",
         "use super::policy::Freshness;
@@ -283,7 +285,7 @@ const MODULES: &[Module] = &[
              Freshness, State, Storable, Vary,
          };
          use super::store::{self, Ended, FillGuard, Instant, Reading, Role, Stored};
-         use super::{CoreCache, record};
+         use super::{CoreCache, Original, purge, record};
          use crate::body::{Body, PIECE, RequestBody};
          use crate::exchange::{ASpan, CacheResult, Exchange, Scheme};
          use crate::files::negotiate::{self, Conditional, RangeDecision, Validators};
@@ -313,6 +315,7 @@ const MODULES: &[Module] = &[
             "fn sent_host",
             "fn write_uri",
             "fn url",
+            "fn asked_url",
             "struct Origin",
             "impl Origin",
             "fn failed",
@@ -328,6 +331,7 @@ const MODULES: &[Module] = &[
             "fn set_age",
             "fn content_range",
             "fn of_file",
+            "fn whole",
             "fn pieces",
         ],
         &["background"],

@@ -24,5 +24,6 @@ pub(crate) fn serve(_: &Core, _: &CoreSnapshot, ex: &mut Exchange) -> Response {
         body: Body::Unknown,
         upgrade: None,
         local: true,
+        original: None,
     }
 }
