@@ -1,5 +1,5 @@
 ---
-import { pathOf, plotOf, RIVALS, US } from "../../benchmarks/compare";
+import { pathOf, plotOf, rivalsOf, US } from "../../benchmarks/compare";
 import type { Numbers } from "../../benchmarks/lanes";
 import { drawTicks } from "../../benchmarks/ticks";
 
@@ -13,7 +13,7 @@ const [lane] = numbers.pages;
 const climb = lane && numbers.climbs[lane.id];
 if (!lane || !climb) throw new Error("benchmarks: no page load to plot");
 const plot = plotOf(climb, "latency");
-const servers = [...RIVALS.filter((server) => server !== rival), rival, US];
+const servers = [...rivalsOf(numbers.pages).filter((server) => server !== rival), rival, US];
 const kind = (server: string) => (server === US ? "us" : server === rival ? "them" : "other");
 const lineOf = (server: string) => plot.lines.find((line) => line.server === server);
 ---

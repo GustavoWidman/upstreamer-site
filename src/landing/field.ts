@@ -57,6 +57,14 @@ export const memory = (): { server: string; mib: number }[] => {
   });
 };
 
+/** The processor every server ran on, such as `i9-13900k`. */
+export const processor = (): string => {
+  const [, name] =
+    /bare-metal (?:Intel|AMD) (.+?) running/.exec(readSource("docs/benchmarks.md")) ?? [];
+  if (!name) throw new Error("docs/benchmarks.md does not name the processor");
+  return name.toLowerCase();
+};
+
 /** What one idle connection costs upstreamer, as the table prints it, such as `1.3 kib`. */
 export const perConnection = (): string => {
   const [, table = ""] = readSource("docs/benchmarks.md").split("### `idle-tls`");

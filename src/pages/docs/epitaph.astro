@@ -1,7 +1,7 @@
 ---
 import { render } from "astro:content";
 
-import { CHART } from "../../benchmarks/folded";
+import { charted } from "../../benchmarks/folded";
 import { kernelGroups } from "../../benchmarks/kernels";
 import Kernels from "../../components/benchmarks/Kernels.astro";
 import Docs from "../../layouts/Docs.astro";
@@ -10,7 +10,8 @@ import "../../styles/charts.css";
 
 const { doc, previous, next } = await docBeside("epitaph");
 const { headings } = await render(doc);
-const [opening, rest] = (doc.rendered?.html ?? "").split(CHART);
+const { opening, charts } = charted(doc.rendered?.html ?? "");
+const [[, rest] = []] = charts;
 ---
 
 <Docs doc={doc} headings={headings} previous={previous} next={next}>

@@ -4,14 +4,56 @@ import { readFileSync } from "node:fs";
 
 import { parseBenchmarks } from "../lib/benchmarks";
 import { readSource } from "../lib/upstreamer";
-import { pathOf, places, plotOf, RIVALS, short, standing, times, US } from "./compare";
+import {
+  firsts,
+  pathOf,
+  places,
+  plotOf,
+  RIVALS,
+  rivalsOf,
+  short,
+  standing,
+  times,
+  US,
+  US_ON_DISK,
+} from "./compare";
 import type { Lane } from "./compare";
-import { CHART, folded } from "./folded";
+import { charted, folded } from "./folded";
 import { kernelGroups, withKernelChart } from "./kernels";
-import { numbersOf } from "./lanes";
+import { numbersOf, plainRequests } from "./lanes";
 
 const markdown = readSource("docs/benchmarks.md");
 const numbers = numbersOf(parseBenchmarks(markdown));
+
+/** Page loads as the document has them. A release may leave them out. */
+const PAGE_LOADS = `## Page loads
+
+<picture>
+  <img alt="page loads" src="img/page-load-light.svg">
+</picture>
+
+| page loads | upstreamer | best of the rest | difference |
+|---|--:|--:|--:|
+| HTTP/2, same network | 64,000 | 48,000 (h2o) | +33% |
+
+A number with ≥ is a lower bound.
+
+## Every server's page loads
+
+### HTTP/2, same network (\`lan\`)
+
+| server | sustained, req/s |
+|---|--:|
+| **upstreamer** | 64,000 |
+| h2o † | 48,000 |
+
+Request p99, in ms, at each rate:
+
+| server | 48k/s | 64k/s |
+|---|--:|--:|
+| **upstreamer** | 1.2 | 3.4 |
+| h2o | 5.6 | - |
+`;
 
 const lane = (kind: Lane["kind"], ...values: [string, number][]): Lane => ({
   id: "one",
@@ -80,6 +122,16 @@ describe("a lane", () => {
   });
 });
 
+test("is first only where no other number can be as good", () => {
+  const ahead = lane("requests", [US, 400], [US_ON_DISK, 500], ["nginx", 100]);
+  const behind = lane("requests", [US, 400], ["nginx", 401]);
+  const lighter = lane("memory", [US, 20], ["nginx", 80]);
+  const open = lane("pages", [US, 32_000]);
+  open.results.push({ server: "h2o", value: 24_000, bound: "atLeast" });
+  expect([ahead, behind, lighter, open].map((one) => firsts([one]))).toEqual([1, 0, 1, 0]);
+  expect(firsts([ahead, behind, lighter])).toBe(2);
+});
+
 describe("a plot", () => {
   const climb = {
     rates: [1000, 2000, 4000],
@@ -105,8 +157,7 @@ describe("a plot", () => {
 });
 
 describe("the released numbers", () => {
-  test("have six page loads with every rate of every measure", () => {
-    expect(numbers.pages).toHaveLength(6);
+  test("have every rate of every measure of a page load", () => {
     for (const { id, results } of numbers.pages) {
       const climb = numbers.climbs[id];
       expect(climb?.rates.length).toBeGreaterThan(4);
@@ -129,25 +180,44 @@ describe("the released numbers", () => {
       }
     }
   });
-  test("name every other server the page can compare with", () => {
-    const servers = new Set(
-      [...numbers.pages, ...numbers.single].flatMap((one) => one.results.map((r) => r.server)),
-    );
+  test("are of servers the page can compare with", () => {
+    const lanes = [...numbers.pages, ...numbers.single, ...numbers.cache];
+    const servers = new Set(lanes.flatMap(({ results }) => results.map(({ server }) => server)));
     servers.delete(US);
-    expect([...servers].toSorted()).toEqual([...RIVALS].toSorted());
+    servers.delete(US_ON_DISK);
+    expect([...servers].filter((server) => !RIVALS.some((rival) => rival === server))).toEqual([]);
+    expect(rivalsOf(lanes)).toHaveLength(servers.size);
   });
+  test("have the nine requests the front page counts", () => {
+    expect(plainRequests(parseBenchmarks(markdown))).toHaveLength(9);
+  });
+});
+
+test("page loads are read with their rates, and folded under a chart", () => {
+  const { pages, climbs } = numbersOf(parseBenchmarks(PAGE_LOADS));
+  expect(pages.map(({ title }) => title)).toEqual(["http/2, same network"]);
+  expect(pages[0]?.results).toEqual([
+    { server: US, value: 64_000, bound: "exact" },
+    { server: "h2o", value: 48_000, bound: "atLeast" },
+  ]);
+  expect(climbs[pages[0]?.id ?? ""]?.rates).toEqual([48_000, 64_000]);
+  expect(climbs[pages[0]?.id ?? ""]?.measures.latency.h2o).toEqual([5.6, null]);
+  const { charts } = charted(folded(PAGE_LOADS));
+  expect(charts.map(([name]) => name)).toEqual(["page-load"]);
+  expect(charts[0]?.[1]).toContain("</details>\n\nA number with ≥ is a lower bound.");
 });
 
 describe("the folded document", () => {
   const page = folded(markdown);
-  test("has two charts and no picture", () => {
-    expect(page.split(CHART)).toHaveLength(3);
+  const charts = charted(page).charts.length;
+  test("has a chart for every picture", () => {
+    expect(charts).toBe(markdown.match(/<picture>/g)?.length ?? 0);
     expect(page).not.toContain("<picture>");
   });
   test("has every test under a fold, and every line of the original", () => {
     const tests = parseBenchmarks(markdown).length;
-    expect(page.match(/<details/g)).toHaveLength(tests + 2);
-    expect(page.match(/<\/details>/g)).toHaveLength(tests + 2);
+    expect(page.match(/<details/g)).toHaveLength(tests + charts);
+    expect(page.match(/<\/details>/g)).toHaveLength(tests + charts);
     const lines = new Set(page.split("\n"));
     const lost = markdown
       .replaceAll(/<picture>[\s\S]*?<\/picture>/g, "")
@@ -180,7 +250,7 @@ describe("the kernels", () => {
   });
   test("keep their tables, under the chart", () => {
     const page = withKernelChart(guide);
-    expect(page.split(CHART)).toHaveLength(2);
+    expect(charted(page).charts.map(([name]) => name)).toEqual(["kernels"]);
     expect(page).toContain("| upstreamer | 8,230 | 18,500 |");
   });
 });
