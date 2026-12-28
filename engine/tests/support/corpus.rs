@@ -886,6 +886,26 @@ fn documents() -> Vec<(&'static str, Value)> {
             cached(json!({ "maxObject": "33MiB" })),
         ),
         (
+            "a slice that is too small",
+            cached(json!({ "slice": "63KiB" })),
+        ),
+        (
+            "a slice above a sixteenth of the store",
+            cached(json!({ "maxObject": "32MiB", "slice": "32MiB" })),
+        ),
+        (
+            "a slice above the largest object",
+            cached(json!({ "maxObject": "1MiB", "slice": "2MiB" })),
+        ),
+        ("a slice that is no size", cached(json!({ "slice": true }))),
+        (
+            "a slice of a large store on disk",
+            store(
+                json!({ "path": "/var/cache/upstreamer", "size": "100GiB" }),
+                json!({ "maxObject": "12GiB", "slice": "6GiB" }),
+            ),
+        ),
+        (
             "a store that is too small",
             store(json!({ "size": "7MiB" }), json!(true)),
         ),
@@ -996,7 +1016,7 @@ fn documents() -> Vec<(&'static str, Value)> {
                 json!({
                     "ttl": { "200": "10m", "404": "5s" }, "staleWhileRevalidate": "30s",
                     "staleIfError": "24h", "by": ["{header.X-Country}"], "maxObject": "1MiB",
-                    "statusHeader": true,
+                    "slice": "512KiB", "statusHeader": true,
                 }),
             ),
         ),

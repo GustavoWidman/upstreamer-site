@@ -96,6 +96,7 @@ const MODULES: &[Module] = &[
             "const DEFAULT_SIZE",
             "const DEFAULT_MEMORY",
             "const MIN_SIZE",
+            "const MIN_SLICE",
             "const COMMON",
             "struct Settings",
             "impl Default for Settings",
@@ -251,9 +252,11 @@ const MODULES: &[Module] = &[
          pub(crate) mod policy;
          mod purge;
          mod record;
+         mod slices;
          pub(crate) use crate::stand::store::{self, Original};
          pub(crate) use answer::{fetch, lookup};
          pub(crate) use copy::Filling;
+         pub(crate) use slices::Slices;
          use crate::plan::{Plan, StoreSpec};
          use policy::Freshness;
          use std::sync::Arc;
@@ -280,13 +283,14 @@ const MODULES: &[Module] = &[
     items(
         "cache/answer.rs",
         "use super::copy::{Copy, Filling};
+         use super::slices::{File, Kept, More, Part, Slices};
          use super::policy::{
              self, AcceptEncoding, Arrival, Asked, CacheStatus, Class, Defaults, Forwarded,
              Freshness, State, Storable, Vary,
          };
          use super::store::{self, Ended, FillGuard, Instant, Reading, Role, Stored};
          use super::{CoreCache, Original, purge, record};
-         use crate::body::{Body, PIECE, RequestBody};
+         use crate::body::{Body, Lender, PIECE, RequestBody};
          use crate::exchange::{ASpan, CacheResult, Exchange, Scheme};
          use crate::files::negotiate::{self, Conditional, RangeDecision, Validators};
          use crate::files::{FileBody, Source};
@@ -299,7 +303,7 @@ const MODULES: &[Module] = &[
          use crate::proxy::{self, ProxyError};
          use crate::runtime::{Core, CoreSnapshot};
          use smallvec::SmallVec;
-         use std::io::Write;
+         use std::io::{self, Write};
          use std::ops::Range;
          use std::rc::Rc;
          use std::sync::Arc;
@@ -307,6 +311,7 @@ const MODULES: &[Module] = &[
         &[
             "type Object",
             "const FOLLOW",
+            "const SOON",
             "enum Missed",
             "struct Query",
             "fn lookup",
@@ -323,18 +328,61 @@ const MODULES: &[Module] = &[
             "impl Step",
             "struct Asking",
             "impl Asking",
+            "struct Asker",
+            "impl Asker",
+            "fn arrival",
+            "fn decode",
+            "fn whole_head",
+            "fn of_other_bytes",
+            "fn opened",
+            "fn clear",
+            "fn any",
             "fn answers",
             "fn shares",
             "fn prepare",
             "fn conditions",
+            "fn select",
             "fn not_modified",
             "fn set_age",
+            "fn remove",
             "fn content_range",
             "fn of_file",
-            "fn whole",
+            "fn part",
             "fn pieces",
         ],
         &["background"],
+    ),
+    items(
+        "cache/slices.rs",
+        "use super::answer::{Asker, FOLLOW, Object, abandon, any, part};
+         use super::copy::{Copy, Filling};
+         use super::policy::Freshness;
+         use super::store::{Ended, FillGuard, Instant, Role, Stored};
+         use super::{CoreCache, record};
+         use crate::body::{Body, Lender, UpstreamBody};
+         use crate::files::negotiate;
+         use crate::msg::{Known, ResponseHead, Status};
+         use crate::runtime::Core;
+         use crate::stand::aws_lc_rs;
+         use bytes::{Buf, Bytes};
+         use std::io;
+         use std::ops::Range;
+         use std::rc::Rc;",
+        &[
+            "struct File",
+            "impl File",
+            "struct Part",
+            "impl Part",
+            "struct Slices",
+            "struct Current",
+            "struct More",
+            "struct Kept",
+            "impl Kept",
+            "impl Slices",
+            "fn read",
+            "fn kept",
+        ],
+        &[],
     ),
     items(
         "files/mod.rs",

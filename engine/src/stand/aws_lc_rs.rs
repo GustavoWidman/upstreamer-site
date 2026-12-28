@@ -1,5 +1,12 @@
 //! The one digest upstreamer's compiler takes, which tells cached steps apart. The steps of one
-//! config are few, so a hash that no one tries to collide does.
+//! config are few, so a hash that no one tries to collide does. And the names of files in slices,
+//! of which none is stored.
+
+pub(crate) mod rand {
+    pub(crate) fn fill(_: &mut [u8]) -> Result<(), ()> {
+        Ok(())
+    }
+}
 
 pub(crate) mod digest {
     use std::hash::{DefaultHasher, Hasher};

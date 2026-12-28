@@ -8,7 +8,7 @@ const KEYS: [RegExp, Page][] = [
   [/\b(tls|acme|hsts|http3)\b/, PAGES.https],
   [/\btrustedProxies\b/, PAGES.cdn],
   [/\baccessLog\b/, PAGES.observe],
-  [/\b(cache|ttl|staleWhileRevalidate|staleIfError|maxObject|statusHeader)\b/, PAGES.cache],
+  [/\b(cache|ttl|staleWhileRevalidate|staleIfError|maxObject|slice|statusHeader)\b/, PAGES.cache],
   [/\b(forwardAuth|copyHeaders|denied)\b/, PAGES.auth],
   [/\b(basicAuth|usersFile|userHeader|forwardAuthorization|realm)\b/, PAGES.login],
   [/\b(balance|retries|failStatuses|health|weight)\b/, PAGES.balance],
