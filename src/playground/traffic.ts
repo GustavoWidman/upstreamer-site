@@ -263,6 +263,18 @@ export class Traffic {
     if (origin) origin.says = says;
   }
 
+  /** Empties the cache, as `upstreamer purge --all` does. */
+  purge(): void {
+    this.plan.store?.remove();
+  }
+
+  /** Whether a step that has answered from the cache finds nothing there. */
+  emptied(step: string): boolean {
+    const meters = this.steps.get(step);
+    const answered = meters ? meters.hit.total + meters.stale.total : 0;
+    return answered > 0 && Boolean(this.plan.store?.empty);
+  }
+
   /** Forgets every request and count. Origins keep their state, and the cache its responses. */
   clear(): void {
     for (const { plan } of this.rides) {
@@ -489,7 +501,7 @@ export class Traffic {
     origin.health.answered(this.clock);
     const { end } = ride.course;
     if (end.kind !== "proxy") return;
-    if (end.invalidates !== null) ride.plan.store?.invalidate(end.invalidates);
+    if (end.invalidates !== null) ride.plan.store?.remove(end.invalidates);
     this.answer(ride, { status: 200, passes: [end.step] });
   }
 

@@ -3,7 +3,7 @@
  * the requests. They are the drawing in words, for everyone and for a screen reader.
  */
 import type { Drawing, Layout, PartSlot, WheelSlot } from "./drawing";
-import { element, write } from "./elements";
+import { button, element, write } from "./elements";
 import { cacheOf, kindOf } from "./kinds";
 import type { Row, Running, SiteView, Wheel } from "./model";
 import { intake as bell } from "./solids";
@@ -33,6 +33,8 @@ interface Shown {
   why: HTMLElement;
   /** What the cache of the step answers, or how its auth server decides. */
   kept: HTMLElement;
+  numbers: HTMLElement;
+  purge: HTMLButtonElement;
   row: Row;
   wheels: Map<string, Hung>;
 }
@@ -43,6 +45,8 @@ interface Events {
   press(row: Row): void;
   /** A wheel is pressed. */
   turn(wheel: Wheel): void;
+  /** The cache is to be emptied. */
+  purge(): void;
 }
 
 /** What tells wheels apart: their hosts, or their ports where they are on one host. */
@@ -67,7 +71,12 @@ export class Shaft {
     private readonly drawing: Drawing,
     private readonly events: Events,
   ) {
-    this.intake = element("li", "row intake", this.intakePart, element("div", "main"));
+    this.intake = element(
+      "li",
+      "row intake",
+      this.intakePart,
+      element("div", "words", element("div", "main")),
+    );
     list.append(this.intake);
     new ResizeObserver(() => this.measure()).observe(list);
     list.addEventListener("pointerover", (event) => this.pointed(event));
@@ -115,13 +124,18 @@ export class Shaft {
   private make(row: Row): Shown {
     const part = element("span", "part");
     const why = element("span", "why");
-    const kept = element("span", "kept");
-    const main = element("button", "main", element("span", "name"), why, kept);
+    const numbers = element("span", "numbers");
+    const purge = button("purge", () => this.events.purge());
+    purge.className = "purge";
+    purge.title = "upstreamer purge --all";
+    const kept = element("div", "kept", numbers, purge);
+    const main = element("button", "main", element("span", "name"), why);
     main.type = "button";
     const live = element("span", "live");
-    const item = element("li", "row", part, main, live);
+    const item = element("li", "row", part, element("div", "words", main, kept), live);
     item.dataset.key = row.key;
-    const shown: Shown = { item, part, main, live, why, kept, row, wheels: new Map() };
+    const wheels = new Map<string, Hung>();
+    const shown: Shown = { item, part, main, live, why, kept, numbers, purge, row, wheels };
     main.addEventListener("click", () => this.events.press(shown.row));
     this.shown.set(row.key, shown);
     return shown;
@@ -129,8 +143,11 @@ export class Shaft {
 
   private update(shown: Shown, row: Row): void {
     shown.row = row;
-    const { item, main, why, kept } = shown;
-    kept.hidden = !cacheOf(row.step.action) && row.step.action.kind !== "forwardAuth";
+    const { item, main, why, kept, purge } = shown;
+    const cache = cacheOf(row.step.action);
+    kept.hidden = !cache && row.step.action.kind !== "forwardAuth";
+    // The origins here answer 200, so without a time for it there is never anything to remove.
+    purge.hidden = !cache?.ttl[200];
     const { name: called, label } = rowText(row);
     const codes = row.error?.statuses.join(", ") || "any error";
     item.style.setProperty("--depth", String(row.depth));
@@ -275,7 +292,7 @@ export class Shaft {
     const shown = this.shown.get(key);
     if (!shown) return;
     const html = `${hit && `<span>${hit}</span>`}${stale && `<em>${stale}</em>`}`;
-    if (shown.kept.innerHTML !== html) shown.kept.innerHTML = html;
+    if (shown.numbers.innerHTML !== html) shown.numbers.innerHTML = html;
   }
 
   countWheel(row: string, wheel: string, text: string, state: string): void {
