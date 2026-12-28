@@ -26,9 +26,11 @@ If the version that is running is older than 0.19.1, do not reload such a servic
 
 ## What starts fresh
 
-Rate limits start with a full allowance, the response cache starts empty unless it is [on disk](/docs/caching#keep-it-on-disk), origins start healthy, and metric counters start at zero. A plain config reload keeps all of these.
+Rate limits start with a full allowance, origins start healthy, and metric counters start at zero. A plain config reload keeps all of these.
 
-An upgrade from a version older than 0.21.0 empties a cache on disk, once.
+The [response cache](/docs/caching) goes along. One in memory is sent to the new process in the background, which takes a second or two for a gigabyte. Until a page has arrived, a request for it goes to your app.
+
+An upgrade from an older version can empty the cache once: from before 0.23.0 if it is in memory, and from before 0.21.0 if it is on disk.
 
 ## Go back
 
