@@ -849,7 +849,7 @@ explain_nixos() {
     };
 
 EOF
-  say "nothing was installed. every option is at $REPO#nixos"
+  say "nothing was installed. every option is at $SITE/docs/nixos"
   gap
 }
 
