@@ -70,7 +70,7 @@ function cellsOf(line: string): string[] {
 }
 
 function serverOf(cell: string): string {
-  return cell.replaceAll(/[*†‡\\\s]/g, "");
+  return cell.replaceAll(/[*†‡§\\\s]/g, "");
 }
 
 function rateOf(cell: string): number {

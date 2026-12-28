@@ -2,13 +2,17 @@
 import Footer from "../components/Footer.astro";
 import Header from "../components/Header.astro";
 import InstallCommand from "../components/InstallCommand.astro";
+import { firsts } from "../benchmarks/compare";
+import type { Lane } from "../benchmarks/compare";
+import { numbersOf, plainRequests } from "../benchmarks/lanes";
 import { configStates, printed } from "../landing/config";
 import { FEATURES } from "../landing/features";
-import { measured, memory, perConnection, rates } from "../landing/field";
+import { measured, memory, perConnection, processor, rates } from "../landing/field";
 import Lines from "../landing/Lines.astro";
 import { count, isSpare, PROTOCOLS } from "../landing/rates";
 import still from "../landing/still.txt?raw";
 import Base from "../layouts/Base.astro";
+import { benchmarks } from "../lib/benchmarks";
 import { INSTALL_COMMAND } from "../lib/site";
 import { REPOSITORY } from "../lib/upstreamer";
 import "../styles/landing.css";
@@ -36,6 +40,13 @@ const NUMBERS = [
   "eleven",
   "twelve",
 ];
+/** `all nine`, or `eight of nine`. */
+function firstIn(lanes: Lane[]): string {
+  const first = firsts(lanes);
+  const all = NUMBERS[lanes.length] ?? lanes.length;
+  return first === lanes.length ? `all ${all}` : `${NUMBERS[first]} of ${all}`;
+}
+const { pages, cache } = numbersOf(benchmarks());
 ---
 
 <Base
@@ -119,19 +130,25 @@ const NUMBERS = [
         </div>
       </div>
       <div class="after" data-pass>
-        <h3 data-words>first in all nine request tests.</h3>
+        <h3 data-words>first in {firstIn(plainRequests(benchmarks()))} request tests.</h3>
         <p data-words>
           <span data-protocol-name>{shown}</span> over tls, 1 kib responses, the median of three
-          runs on two cores of an i9-13900k. every server runs the production settings its vendor
-          documents, with the same certificate and the same origin.
+          runs on two cores of an {processor()}. every server runs the production settings its
+          vendor documents, with the same certificate and the same origin.
           <span data-held-back hidden>
             * its cores were partly idle, so something other than its cpu set the number.
           </span>
         </p>
-        <p data-words>
-          with whole pages loaded by simulated browsers, first in five of six. in the sixth, http/2
-          from 40 ms away, h2o and upstreamer both outlasted the test client, so it has no winner.
-        </p>
+        {pages.length > 0 && (
+          <p data-words>
+            with whole pages loaded by simulated browsers, first in {firstIn(pages)}.
+          </p>
+        )}
+        {cache.length > 0 && (
+          <p data-words>
+            answering from its cache, first in {firstIn(cache)}, against varnish and squid too.
+          </p>
+        )}
         <p class="links" data-words>
           <a href="/docs/benchmarks">all {NUMBERS[measured()]} servers, and the method</a>
         </p>

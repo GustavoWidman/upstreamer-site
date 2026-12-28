@@ -2,6 +2,8 @@
 import type { Climb, Measure, Result, Test } from "../lib/benchmarks";
 
 export const US = "upstreamer";
+/** upstreamer with its cache on disk, which the cache tests have beside the one in memory. */
+export const US_ON_DISK = "upstreamer-disk";
 
 /** A server that ran without a proxy in between, to show what the load generator can do. */
 export const NOT_A_SERVER = "direct(noproxy)";
@@ -14,6 +16,9 @@ export const RIVALS = [
   "envoy",
   "caddy",
   "traefik",
+  "varnish",
+  "squid",
+  "trafficserver",
   "sozu",
   "ferron",
   "httpd",
@@ -108,6 +113,25 @@ export function standing(lane: Lane, lanes: readonly Lane[], rival: string): Sta
   if (!us) throw new Error(`benchmarks: no upstreamer in ${lane.id}`);
   const them = dot(rival);
   return { us: us[1], them: them?.[1], times: them ? times(us[0], them[0], lane.kind) : "" };
+}
+
+/** The others that ran in any of some tests. */
+export function rivalsOf(lanes: readonly Lane[]): string[] {
+  const ran = new Set(lanes.flatMap(({ results }) => results.map(({ server }) => server)));
+  return RIVALS.filter((server) => ran.has(server));
+}
+
+/** In how many of some tests no other server does as much, whatever their numbers are bounds of. */
+export function firsts(lanes: readonly Lane[]): number {
+  return lanes.filter(({ kind, results }) => {
+    const us = results.find(({ server }) => server === US);
+    const others = results.filter(({ server }) => server !== US && server !== US_ON_DISK);
+    return others.every((them) => {
+      const [more, less] = kind === "memory" ? [them, us] : [us, them];
+      if (!more || !less) return false;
+      return more.value > less.value && more.bound !== "below" && less.bound !== "atLeast";
+    });
+  }).length;
 }
 
 /** Every place of a lane where a server stands, with the servers that share it. */

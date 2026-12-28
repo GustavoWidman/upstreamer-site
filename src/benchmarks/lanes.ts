@@ -14,10 +14,16 @@ export interface Numbers {
   /** By the id of the lane. */
   climbs: Record<string, Climb>;
   single: Lane[];
+  cache: Lane[];
 }
 
-/** Each test in a few words. One that a release adds is shown under its own name. */
-const SINGLE: { title: string; tests: Record<string, string> }[] = [
+/** Tests by the heading they have in the document, each in a few words. */
+interface Named {
+  title: string;
+  tests: Record<string, string>;
+}
+
+const REQUESTS: Named[] = [
   {
     title: "small responses",
     tests: {
@@ -37,6 +43,9 @@ const SINGLE: { title: string; tests: Record<string, string> }[] = [
       "large-upload": "uploads",
     },
   },
+];
+const SINGLE: Named[] = [
+  ...REQUESTS,
   { title: "10,000 idle connections", tests: { "idle-tls": "memory" } },
   {
     title: "with more to do",
@@ -53,6 +62,20 @@ const SINGLE: { title: string; tests: Record<string, string> }[] = [
     },
   },
 ];
+const CACHE: Named[] = [
+  {
+    title: "1 kib",
+    tests: {
+      "cache-h1": "http/1.1, no tls",
+      "cache-h1-many": "one of 10,000 pages",
+      "cache-h1-tls": "http/1.1",
+      "cache-h2-tls": "http/2",
+      "cache-h3": "http/3",
+    },
+  },
+  { title: "larger, http/1.1", tests: { "cache-64k": "64 kib", "cache-1m": "1 mib" } },
+];
+const isCached = ({ name }: Test) => name.startsWith("cache-");
 
 function laneOf({ name: id, kind, results }: Test, name: string, group: string): Lane {
   return {
@@ -78,12 +101,10 @@ export function pageLoads(tests: readonly Test[]): Group[] {
   return [...groups].map(([title, lanes]) => ({ title, lanes }));
 }
 
-/** The tests that repeat one kind of request. */
-export function singles(tests: readonly Test[]): Group[] {
-  const left = new Map(
-    tests.filter(({ kind }) => kind !== "pages").map((test) => [test.name, test]),
-  );
-  const groups = SINGLE.map(({ title, tests: names }) => ({
+/** Tests in their groups. One that a release adds comes last, under its own name. */
+function grouped(tests: readonly Test[], named: readonly Named[]): Group[] {
+  const left = new Map(tests.map((test) => [test.name, test]));
+  const groups = named.map(({ title, tests: names }) => ({
     title,
     lanes: Object.entries(names).flatMap(([id, name]) => {
       const test = left.get(id);
@@ -96,6 +117,22 @@ export function singles(tests: readonly Test[]): Group[] {
   return groups.filter(({ lanes }) => lanes.length > 0);
 }
 
+/** The tests that repeat one kind of request. */
+export const singles = (tests: readonly Test[]) =>
+  grouped(
+    tests.filter((test) => test.kind !== "pages" && !isCached(test)),
+    SINGLE,
+  );
+
+/** Those that an origin answers and that ask a proxy for nothing more. */
+export function plainRequests(tests: readonly Test[]): Lane[] {
+  const titles = new Set(REQUESTS.map(({ title }) => title));
+  return singles(tests).flatMap(({ title, lanes }) => (titles.has(title) ? lanes : []));
+}
+
+/** The tests that a cache answers. */
+export const cached = (tests: readonly Test[]) => grouped(tests.filter(isCached), CACHE);
+
 export function numbersOf(tests: readonly Test[]): Numbers {
   return {
     pages: pageLoads(tests).flatMap(({ lanes }) => lanes),
@@ -103,5 +140,6 @@ export function numbersOf(tests: readonly Test[]): Numbers {
       tests.flatMap(({ name, climb }) => (climb ? [[name, climb] as const] : [])),
     ),
     single: singles(tests).flatMap(({ lanes }) => lanes),
+    cache: cached(tests).flatMap(({ lanes }) => lanes),
   };
 }

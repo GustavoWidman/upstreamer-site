@@ -1,6 +1,6 @@
 /** The proxies on two kernels, from the tables of `docs/epitaph.md`. */
 import type { Amount } from "./compare";
-import { CHART, fold } from "./folded";
+import { fold, placeFor } from "./folded";
 
 /** Requests per second, and as the chart prints them. */
 export interface Rate extends Amount {
@@ -52,5 +52,8 @@ export function kernelGroups(markdown: string): { title: string; proxies: Proxy[
 
 /** The page with a place for the chart, and the tables folded under it. */
 export function withKernelChart(markdown: string): string {
-  return markdown.replace(TABLES, (tables) => `${CHART}\n\n${fold("the same as a table", tables)}`);
+  return markdown.replace(
+    TABLES,
+    (tables) => `${placeFor("kernels")}\n\n${fold("the same as a table", tables)}`,
+  );
 }

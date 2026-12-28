@@ -1,4 +1,4 @@
-import { measured, pathOf, places, plotOf, standing, US } from "../benchmarks/compare";
+import { measured, pathOf, places, plotOf, standing, US, US_ON_DISK } from "../benchmarks/compare";
 import type { Lane } from "../benchmarks/compare";
 import type { Numbers } from "../benchmarks/lanes";
 import { drawTicks } from "../benchmarks/ticks";
@@ -11,7 +11,11 @@ const numbers: Numbers = JSON.parse(document.querySelector("#numbers")?.textCont
 const picked = (name: string) =>
   document.querySelector<HTMLInputElement>(`input[name="${name}"]:checked`)?.value ?? "";
 
-let rival = picked("against-pages") || "nginx";
+/** A server that ran in the tests of one chart may be missing from those of another. */
+const KINDS = ["pages", "single", "cache"] as const;
+const rivals = Object.fromEntries(
+  KINDS.map((kind) => [kind, picked(`against-${kind}`) || "nginx"]),
+) as Record<(typeof KINDS)[number], string>;
 
 const NOTES: Record<Measure, string> = {
   latency: "the slowest 1 in 100 requests.",
@@ -29,17 +33,17 @@ function say(where: string, text: string): void {
 
 /* The lanes. */
 
-const charts = (["pages", "single"] as const).flatMap((kind) => {
+const charts = KINDS.flatMap((kind) => {
   const chart = document.querySelector<HTMLElement>(`[data-lanes="${kind}"]`);
-  return chart ? [{ chart, lanes: numbers[kind] }] : [];
+  return chart ? [{ kind, chart, lanes: numbers[kind] }] : [];
 });
 
 function drawLanes(): void {
-  for (const { chart, lanes } of charts) {
+  for (const { kind, chart, lanes } of charts) {
     for (const lane of lanes) {
       const row = chart.querySelector(`[data-lane="${CSS.escape(lane.id)}"]`);
       if (!row) continue;
-      const { us, them, times } = standing(lane, lanes, rival);
+      const { us, them, times } = standing(lane, lanes, rivals[kind]);
       row.classList.toggle("alone", !them);
       set(row, "--them", them?.at ?? us.at);
       const text = row.querySelector("b.them");
@@ -53,7 +57,8 @@ function drawLanes(): void {
 /* The plot. */
 
 const plot = document.querySelector<HTMLElement>(".plot");
-const kindOf = (server: string) => (server === US ? "us" : server === rival ? "them" : "other");
+const kindOf = (server: string) =>
+  server === US ? "us" : server === rivals.pages ? "them" : "other";
 const shown = () => numbers.climbs[picked("climb")];
 const measure = () => (picked("measure") || "latency") as Measure;
 
@@ -69,7 +74,7 @@ function drawPlot(): void {
     if (line) path.setAttribute("d", pathOf(line));
   }
   // What is drawn last lies on top.
-  for (const server of [rival, US]) {
+  for (const server of [rivals.pages, US]) {
     const path = plot.querySelector(`path[data-server="${server}"]`);
     path?.parentNode?.append(path);
   }
@@ -85,9 +90,13 @@ function drawPlot(): void {
 }
 
 function compareWith(server: string): void {
-  rival = server;
-  for (const input of document.querySelectorAll<HTMLInputElement>('input[name^="against-"]')) {
-    input.checked = input.value === rival;
+  for (const kind of KINDS) {
+    const input = document.querySelector<HTMLInputElement>(
+      `input[name="against-${kind}"][value="${server}"]`,
+    );
+    if (!input) continue;
+    input.checked = true;
+    rivals[kind] = server;
   }
   drawLanes();
   drawPlot();
@@ -155,7 +164,10 @@ function overLane(event: PointerEvent, chart: HTMLElement, lanes: Lane[]): void 
   tell(
     chart,
     { x, y: box.top + box.height / 2, ceiling: -Infinity },
-    near.servers.map((server) => [server, near.text]),
+    near.servers.map((server) => [
+      server === US_ON_DISK ? "upstreamer, on disk" : server,
+      near.text,
+    ]),
   );
 }
 for (const { chart, lanes } of charts) {
@@ -186,7 +198,7 @@ function nearest(event: PointerEvent | MouseEvent) {
   );
   const best = Math.min(...points.map(({ away }) => away));
   // Where lines meet, the two that are compared come first.
-  const rank = (server: string) => (server === rival ? 0 : server === US ? 1 : 2);
+  const rank = (server: string) => (server === rivals.pages ? 0 : server === US ? 1 : 2);
   const [near] = points
     .filter(({ away }) => away <= best + 1)
     .toSorted((a, b) => rank(a.server) - rank(b.server));
@@ -199,7 +211,7 @@ const overPlot = (event: PointerEvent) => {
   if (!plot || !near || !chart) return hush();
   const { climb, index, server, x, y } = near;
   const ceiling = plot.getBoundingClientRect().top - 14;
-  const rows = [...new Set([US, rival, server])].map((name): [string, string] => {
+  const rows = [...new Set([US, rivals.pages, server])].map((name): [string, string] => {
     const value = climb.measures[measure()][name]?.[index];
     return [name, value ? measured(value, measure()) : "gave up"];
   });
@@ -209,7 +221,7 @@ plot?.addEventListener("pointermove", overPlot);
 plot?.addEventListener("pointerdown", overPlot);
 plot?.addEventListener("click", (event) => {
   const near = nearest(event);
-  if (near && near.server !== US && near.server !== rival) compareWith(near.server);
+  if (near && near.server !== US && near.server !== rivals.pages) compareWith(near.server);
 });
 
 /* A link to a test opens its tables. */

@@ -1,8 +1,9 @@
 ---
 import { render } from "astro:content";
 
-import { CHART } from "../../benchmarks/folded";
-import { numbersOf, pageLoads, singles } from "../../benchmarks/lanes";
+import { rivalsOf } from "../../benchmarks/compare";
+import { charted } from "../../benchmarks/folded";
+import { cached, numbersOf, pageLoads, singles } from "../../benchmarks/lanes";
 import Against from "../../components/benchmarks/Against.astro";
 import Climb from "../../components/benchmarks/Climb.astro";
 import Lanes from "../../components/benchmarks/Lanes.astro";
@@ -13,7 +14,9 @@ import "../../styles/charts.css";
 
 const { doc, previous, next } = await docBeside("benchmarks");
 const { headings } = await render(doc);
-const [opening, middle, rest] = (doc.rendered?.html ?? "").split(CHART);
+const { opening, charts } = charted(doc.rendered?.html ?? "");
+const unknown = charts.find(([name]) => !["page-load", "benchmarks", "cache"].includes(name));
+if (unknown) throw new Error(`docs/benchmarks.md: no chart is drawn for ${unknown[0]}`);
 
 const tests = benchmarks();
 const numbers = numbersOf(tests);
@@ -22,20 +25,34 @@ const rival = "nginx";
 
 <Docs doc={doc} headings={headings} previous={previous} next={next}>
   <Fragment set:html={opening} />
-  <div class="chart" data-lanes="pages">
-    <Against rival={rival} name="pages" />
-    <Lanes groups={pageLoads(tests)} rival={rival} pick />
-    <Climb numbers={numbers} rival={rival} />
-  </div>
-  <Fragment set:html={middle} />
-  <div class="chart" data-lanes="single">
-    <Against rival={rival} name="single" />
-    <Lanes groups={singles(tests)} rival={rival} />
-    <p class="note">
-      the right end is the best number of each test. for memory that is the lowest.
-    </p>
-  </div>
-  <Fragment set:html={rest} />
+  {charts.map(([name, rest]) => (
+    <>
+      {name === "page-load" && (
+        <div class="chart" data-lanes="pages">
+          <Against rival={rival} servers={rivalsOf(numbers.pages)} name="pages" />
+          <Lanes groups={pageLoads(tests)} rival={rival} pick />
+          <Climb numbers={numbers} rival={rival} />
+        </div>
+      )}
+      {name === "benchmarks" && (
+        <div class="chart" data-lanes="single">
+          <Against rival={rival} servers={rivalsOf(numbers.single)} name="single" />
+          <Lanes groups={singles(tests)} rival={rival} />
+          <p class="note">
+            the right end is the best number of each test. for memory that is the lowest.
+          </p>
+        </div>
+      )}
+      {name === "cache" && (
+        <div class="chart" data-lanes="cache">
+          <Against rival={rival} servers={rivalsOf(numbers.cache)} name="cache" />
+          <Lanes groups={cached(tests)} rival={rival} />
+          <p class="note">every server here has a cache of its own.</p>
+        </div>
+      )}
+      <Fragment set:html={rest} />
+    </>
+  ))}
 </Docs>
 <script type="application/json" id="numbers" set:html={JSON.stringify(numbers)} />
 <script>

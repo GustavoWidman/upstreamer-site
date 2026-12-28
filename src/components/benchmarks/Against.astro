@@ -1,13 +1,14 @@
 ---
-import { RIVALS, US } from "../../benchmarks/compare";
+import { US } from "../../benchmarks/compare";
 
 interface Props {
   rival: string;
+  servers: string[];
   /** Tells the radio buttons of one chart from those of another. */
   name: string;
 }
 
-const { rival, name } = Astro.props;
+const { rival, servers, name } = Astro.props;
 ---
 
 <fieldset class="against">
@@ -15,7 +16,7 @@ const { rival, name } = Astro.props;
     <i class="us"></i>
     {US} <span>vs</span>
   </legend>
-  {RIVALS.map((server) => (
+  {servers.map((server) => (
     <label>
       <input
         class="unseen"
