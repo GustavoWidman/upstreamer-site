@@ -79,6 +79,7 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 | `proxy_cache_use_stale updating` | `proxy.cache.staleWhileRevalidate = "10m"` |
 | `proxy_cache_use_stale error timeout http_502` | `proxy.cache.staleIfError = "24h"` |
 | `proxy_cache_lock on` | always on |
+| `slice 1m` | [`proxy.cache.slice = "1MiB"`](/docs/caching#store-large-files-in-slices) |
 | `proxy_cache_purge` | [`upstreamer purge`](/docs/caching#remove-a-page), a command. No request can purge |
 | `auth_request` | [`forwardAuth`](/docs/forward-auth) |
 | `auth_basic`, `auth_basic_user_file` | [`basicAuth.usersFile`](/docs/basic-auth), with bcrypt or argon2id hashes |
