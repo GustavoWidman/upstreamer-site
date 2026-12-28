@@ -29,6 +29,7 @@ pub(super) fn outcome(
     let asked = match class {
         Class::NotHandled(_) => None,
         Class::Handled(asked) => Some(Asked {
+            store: asked.store && (!asked.range || rules.slice.is_some()),
             cookie: asked.cookie && rules.cookies,
             ..asked
         }),
@@ -39,7 +40,7 @@ pub(super) fn outcome(
         _ if !answered => Some("no origin answered, and nothing is stored yet"),
         (_, asked) => Some(match fresh {
             None => without_lifetime(rules),
-            Some(_) => not_stored(asked, ex),
+            Some(_) => not_stored(rules, asked, ex),
         }),
     };
     let looked_up = cached.and_then(|cached| cached.asked.as_ref());
@@ -62,6 +63,7 @@ pub(super) fn outcome(
 fn kept(rules: &CachePlan) -> Option<Freshness> {
     let asked = Asked {
         store: true,
+        range: false,
         authorization: false,
         cookie: false,
     };
@@ -110,13 +112,15 @@ fn passed_by(why: Forwarded, ex: &Exchange) -> &'static str {
 }
 
 /// Why the response to this request is not stored, where that to another is.
-fn not_stored(asked: Option<Asked>, ex: &Exchange) -> &'static str {
+fn not_stored(rules: &CachePlan, asked: Option<Asked>, ex: &Exchange) -> &'static str {
     let fields = &ex.req.fields;
     match asked {
         Some(asked) if asked.cookie => "`ttl` does not cover a request with a cookie",
         Some(asked) if asked.authorization => "`ttl` does not cover a request with Authorization",
         _ if ex.req.method == Method::Head => "the response to HEAD has no body to store",
-        _ if fields.get(Known::Range).is_some() => "the response to a Range is not stored",
+        Some(asked) if asked.range && rules.slice.is_none() => {
+            "the response to a Range is not stored without a `slice`"
+        }
         Some(asked) if !asked.store => "the request says no-store",
         _ if AcceptEncoding::of(fields).is_some_and(|ae| !ae.stands_for_the_original()) => {
             "the request accepts no encoding that upstreamer knows"

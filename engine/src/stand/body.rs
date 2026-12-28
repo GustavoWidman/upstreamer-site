@@ -1,6 +1,6 @@
 //! Bodies, of which only the length matters here.
 
-use crate::cache::Filling;
+use crate::cache::{Filling, Slices};
 use crate::files::FileBody;
 use crate::proto::h1::codec::{Framing, OutFraming};
 use crate::runtime::Core;
@@ -17,6 +17,9 @@ pub(crate) enum Body {
     /// An origin's answer that the response cache keeps.
     #[allow(dead_code)]
     Filling(Box<Filling>),
+    /// Of a file in slices, of which an origin here never sends one.
+    #[allow(dead_code)]
+    Sliced(Box<Slices>),
     /// A page of metrics, whose length nobody knows.
     Unknown,
     Encoded,
@@ -40,6 +43,9 @@ impl Track {
     }
 }
 
+/// The buffers of a body whose pieces outlive the reading of it.
+pub(crate) enum Lender {}
+
 impl UpstreamBody {
     pub fn finish(self, _: &Core) {}
 }
@@ -50,12 +56,21 @@ impl Body {
         Ok(None)
     }
 
+    pub async fn next_kept_chunk(
+        &mut self,
+        core: &Core,
+        _: &mut Option<Box<Lender>>,
+    ) -> io::Result<Option<Bytes>> {
+        self.next_chunk(core).await
+    }
+
     pub fn len(&self) -> Option<u64> {
         match self {
             Body::Empty => Some(0),
             Body::Bytes(bytes) => Some(bytes.len() as u64),
             Body::File(file) => Some(file.range.end - file.range.start),
             Body::Cached(bytes) => Some(bytes.len() as u64),
+            Body::Sliced(slices) => Some(slices.len()),
             Body::Upstream(_) | Body::Filling(_) | Body::Unknown | Body::Encoded => None,
         }
     }

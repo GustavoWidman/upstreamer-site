@@ -666,6 +666,7 @@ fn cache_facts(cache: &plan::CachePlan, spec: &ProxySpec) -> Value {
         "staleIfError": cache.stale_if_error,
         "by": by,
         "maxObject": cache.max_object,
+        "slice": cache.slice,
         "statusHeader": cache.status_header,
     })
 }

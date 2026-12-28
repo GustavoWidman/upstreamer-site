@@ -461,6 +461,10 @@ fn scenes_in_memory() -> Vec<Scene> {
                         "headers": { "X-Country": "{header.X-Country}", "Cookie": false },
                         "cache": { "ttl": "10s", "by": ["{header.X-Plan}"], "statusHeader": true },
                     } },
+                    { "name": "sliced", "when": { "path": "/sliced/*" }, "proxy": {
+                        "to": "http://127.0.0.1:@quiet@",
+                        "cache": { "ttl": "1m", "slice": "1MiB", "statusHeader": true },
+                    } },
                     { "name": "silent", "when": { "path": "/silent/*" }, "proxy": {
                         "to": "http://127.0.0.1:@quiet@", "cache": { "ttl": "1m" },
                     } },
@@ -556,6 +560,17 @@ fn scenes_in_memory() -> Vec<Scene> {
                     "http://blog.example:@http@/country/a",
                     &[("X-Country", "br"), ("X-Plan", "pro"), ("Cookie", "sid=1")],
                 ),
+                get("http://blog.example:@http@/sliced/a"),
+                with(
+                    "http://blog.example:@http@/sliced/range",
+                    // Of another version than the origin's, so the answer is the whole file.
+                    &[("Range", "bytes=2097153-"), ("If-Range", "\"x\"")],
+                ),
+                with(
+                    "http://blog.example:@http@/sliced/no-store",
+                    &[("Range", "bytes=0-1"), ("Cache-Control", "no-store")],
+                ),
+                get("http://blog.example:@http@/sliced/head").method("HEAD"),
                 get("http://blog.example:@http@/silent/a"),
                 with(
                     "http://blog.example:@http@/squeezed/a",

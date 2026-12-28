@@ -253,6 +253,8 @@ export interface StepCache {
   by: string[];
   /** The largest body stored, in bytes. */
   maxObject: number;
+  /** The bytes of a file that are asked for and stored at a time, or null for all of them. */
+  slice: number | null;
   /** Whether responses say `Cache-Status`. */
   statusHeader: boolean;
 }

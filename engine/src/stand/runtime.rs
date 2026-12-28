@@ -47,11 +47,18 @@ pub(crate) struct Clock {
 }
 
 pub(crate) struct CoreSnapshot {
-    pub plan: Rc<Plan>,
+    pub plan: Arc<Plan>,
     pub limits: Arc<Limiters>,
     pub upstreams: Arc<Upstreams>,
     pub cache: Option<Rc<CoreCache>>,
     pub metrics: Option<Counters>,
+}
+
+impl CoreSnapshot {
+    /// As [`Core::shared`].
+    pub fn shared(&self) -> Rc<CoreSnapshot> {
+        unreachable!("nothing runs in the background")
+    }
 }
 
 /// Time stands still: every bucket of a `limit` step is as full as it was at the start.

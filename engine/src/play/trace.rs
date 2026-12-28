@@ -260,10 +260,10 @@ pub(crate) fn trace(mut plan: Plan, map: &Value, request: &Request, now: i64) ->
     for limit in plan.limits.iter_mut() {
         limit.slots = limit.slots.min(8);
     }
-    traced(Rc::new(plan), map, request, now)
+    traced(Arc::new(plan), map, request, now)
 }
 
-fn traced(plan: Rc<Plan>, map: &Value, request: &Request, now: i64) -> Value {
+fn traced(plan: Arc<Plan>, map: &Value, request: &Request, now: i64) -> Value {
     let chosen = request
         .kind()
         .and_then(|kind| listener(&plan, request, kind));

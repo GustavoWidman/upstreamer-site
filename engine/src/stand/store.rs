@@ -96,6 +96,8 @@ impl Store<Freshness> {
         match stale.0 {}
     }
 
+    pub fn mark(&self, _: u64, _: &[u8]) {}
+
     pub fn marked(&self, _: u64, _: &[u8]) -> bool {
         false
     }
@@ -208,6 +210,10 @@ impl FillGuard<Freshness> {
 
     pub fn head(&mut self, _: &[u8], freshness: Freshness, _: Option<usize>) -> bool {
         tape::cached(|cached| cached.stored = Some(freshness));
+        true
+    }
+
+    pub fn push(&mut self, _: &[u8]) -> bool {
         true
     }
 
