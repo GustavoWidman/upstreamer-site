@@ -3,19 +3,17 @@
 {
   lib,
   stdenvNoCC,
-  fetchurl,
 }:
 let
   release = lib.importJSON ./release.json;
   inherit (stdenvNoCC.hostPlatform) system;
-  file = "upstreamer-${system}";
 in
 stdenvNoCC.mkDerivation {
   pname = "upstreamer-release";
   inherit (release) version;
-  src = fetchurl {
-    url = "https://github.com/GustavoWidman/upstreamer/releases/download/v${release.version}/${file}";
-    sha256 = release.sha256.${system};
+  src = import ./program.nix {
+    inherit (release) version sha256;
+    inherit system;
   };
   dontUnpack = true;
   dontFixup = true;

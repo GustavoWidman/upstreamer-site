@@ -3,7 +3,6 @@
 {
   lib,
   stdenvNoCC,
-  fetchurl,
   writeText,
   linkFarm,
   curl,
@@ -20,9 +19,9 @@ let
       (release: [
         {
           name = "${release.version}/${asset}";
-          path = fetchurl {
-            url = "https://github.com/GustavoWidman/upstreamer/releases/download/v${release.version}/${asset}";
-            sha256 = release.sha256.${system};
+          path = import ./program.nix {
+            inherit (release) version sha256;
+            inherit system;
           };
         }
         {
