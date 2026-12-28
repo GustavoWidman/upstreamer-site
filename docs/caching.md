@@ -71,7 +71,9 @@ curl -si https://app.example.com/ | grep -i cache-status
 - The answer to a request with `Authorization`, unless your app gives it a lifetime and allows it with `public`, `s-maxage`, or `must-revalidate`.
 - The answer to a request with a cookie, unless your app gives it a lifetime or has it checked at every use, with `no-cache` and an `ETag`.
 - The answer to anything but a `GET`.
-- An event stream, and a body larger than 16 MiB. `maxObject` moves that limit.
+- The answer to a request for a part of a file, unless you set [`slice`](#store-large-files-in-slices).
+- An event stream.
+- A body larger than a sixteenth of the cache, which is 16 MiB unless you change the cache's size. `maxObject` moves that limit, and `slice` lifts it.
 
 ## Name what a page depends on
 
@@ -157,5 +159,26 @@ The cache can now be larger than your memory, and a restart or an upgrade keeps 
 Each stored response still takes about a kilobyte of memory. The default of 64 MiB is enough for some 60,000 of them. `cache.memory` changes it.
 
 While upstreamer is stopped, it does not see what your app changes. If something changed, [empty the cache](#remove-a-page) after the start. The files stay on the disk until their room is needed.
+
+## Store large files in slices
+
+```toml
+cache.path = "/var/cache/upstreamer"
+cache.size = "100GiB"
+
+[[sites]]
+name = "media"
+hosts = ["media.example.com"]
+
+[[sites.routes]]
+proxy.to = "http://127.0.0.1:9000"
+proxy.cache = { ttl = "24h", slice = "4MiB" }
+```
+
+Players ask for a video in parts, and upstreamer does not store a part. With `slice`, it fetches and keeps a file in pieces of that size, and only the pieces that somebody asks for. When a player skips to the middle, your origin sends the pieces there, once for all visitors.
+
+The origin has to answer range requests and give the file a strong `ETag`, as web servers and object stores do. Otherwise `slice` changes nothing for that file. A size between 1 MiB and 8 MiB suits most files.
+
+If a file changes while someone downloads it, that download is cut, because pieces of two versions do not make a file. The next request gets the new version.
 
 The reference has [every rule](/docs/config#response-cache).
