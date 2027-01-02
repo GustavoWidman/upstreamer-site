@@ -495,6 +495,10 @@
   overflow: hidden auto;
   padding: 14px var(--side);
 }
+/* A config without a site answers no request. */
+.play[data-bare] .machine > *,
+.play[data-bare] .panel > *,
+.play[data-bare] .tabs button:not([data-tab="file"]),
 .play[data-mode="traffic"] .panel.request,
 .play[data-mode="request"] .panel.traffic {
   display: none;
