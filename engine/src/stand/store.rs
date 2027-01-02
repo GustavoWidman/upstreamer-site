@@ -6,6 +6,7 @@
 use crate::body::Body;
 use crate::cache::CoreCache;
 use crate::cache::policy::Freshness;
+use crate::cache::purge::with_one_host;
 use crate::encode::Encoding;
 use crate::play::tape;
 use crate::runtime::Core;
@@ -94,7 +95,7 @@ impl Store<Freshness> {
     /// Without a seed: one config and one request always give one trace.
     pub fn hash(&self, url: &[u8]) -> u64 {
         let mut hasher = DefaultHasher::new();
-        hasher.write(url);
+        hasher.write(&with_one_host(url));
         hasher.finish()
     }
 
@@ -200,7 +201,7 @@ pub(crate) struct Original {
 }
 
 impl Original {
-    pub fn compressed(&self, _: Encoding, _: &Body) -> Option<Body> {
+    pub fn compressed(&self, _: Encoding, _: u8, _: &Body) -> Option<Body> {
         match self.object.0 {}
     }
 }

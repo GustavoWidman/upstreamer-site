@@ -82,20 +82,19 @@
           "upstreamer",
           "nixpkgs"
         ],
-        "rust-overlay": "rust-overlay",
-        "systemd-boot-assets": "systemd-boot-assets"
+        "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798092798,
-        "narHash": "sha256-/Bm9QfVY54ej/VPajAXiu0JUxjxw1zyTSe/geeL4dRY=",
+        "lastModified": 1798772181,
+        "narHash": "sha256-GUpUWVb8K80gNIjiWvAetxswoo3f5WK8YexcOZiITHo=",
         "owner": "GustavoWidman",
         "repo": "epitaph-os",
-        "rev": "2f3bc6d73408bc7346d274c81831dddcfba3ad63",
+        "rev": "6ee42a9c5ff3058c04b0e6fdbb15a090ac31df90",
         "type": "github"
       },
       "original": {
         "owner": "GustavoWidman",
-        "ref": "v0.249.0",
+        "ref": "v0.294.0",
         "repo": "epitaph-os",
         "type": "github"
       }
@@ -109,11 +108,11 @@
         "rust-analyzer-src": "rust-analyzer-src"
       },
       "locked": {
-        "lastModified": 1798288973,
-        "narHash": "sha256-1ho33fVBwXYfoSXGH1KFuC+WZP7ZDdOdvb2LL6IYo8I=",
+        "lastModified": 1798473549,
+        "narHash": "sha256-Yyo2hrZHmHMK6QYpovN/RPk/NnmwRr+/rH1SkHpu1ME=",
         "owner": "nix-community",
         "repo": "fenix",
-        "rev": "c29c9fd2322467c490bd254fbc8bd44c25051aa3",
+        "rev": "d5e5055f2e7109b55df0c4ef32187ecf7cd4830f",
         "type": "github"
       },
       "original": {
@@ -206,11 +205,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797701612,
-        "narHash": "sha256-vsrt3LMW0FZYh1oYJD2IWq3IHsS3ec9Js1DhaBrWd3U=",
+        "lastModified": 1798249372,
+        "narHash": "sha256-yM6W4sQ/zq3zhPxuGWHf+3YWEmdH2kLDiOzrBLToFt4=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "3c830b3ed879d0919da958ec9f3e30ab54e736bc",
+        "rev": "b6cc56a63aff4bbf35f9b147820d3ff55a4acdce",
         "type": "github"
       },
       "original": {
@@ -315,11 +314,11 @@
     },
     "nixpkgs_4": {
       "locked": {
-        "lastModified": 1798271609,
-        "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
+        "lastModified": 1798465808,
+        "narHash": "sha256-5MIUMnEVzI7fB5zVYtp7fVQCyDzDlwexov826oEZs/E=",
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "08188e72276848880a783b2a36619fe3766f3173",
+        "rev": "c4761e97a7a1219b83355ea42658cecc5f6d9b40",
         "type": "github"
       },
       "original": {
@@ -341,11 +340,11 @@
     "rust-analyzer-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1798203553,
-        "narHash": "sha256-GWMDMg6hW7gvuNu0fdDHdvH5reKz0qrcKeyAUJiCthg=",
+        "lastModified": 1798444634,
+        "narHash": "sha256-FT73vt93uXraKRlUGO+E5AEKI6PPJ3ssM7UzQheIcE8=",
         "owner": "rust-lang",
         "repo": "rust-analyzer",
-        "rev": "7a25ec2e3a7927483fe7a61937c6dbc4c47ed87c",
+        "rev": "49d15658bf901401c31c7edb97e1187eef2fd169",
         "type": "github"
       },
       "original": {
@@ -374,33 +373,6 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "type": "github"
-      }
-    },
-    "systemd-boot-assets": {
-      "inputs": {
-        "flake-utils": [
-          "upstreamer",
-          "epitaph",
-          "flake-utils"
-        ],
-        "nixpkgs": [
-          "upstreamer",
-          "epitaph",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795874365,
-        "narHash": "sha256-HfEIUGMyyKcGcSRi+DbvvUP7IUiRcG59hzy6mVKwaiA=",
-        "owner": "GustavoWidman",
-        "repo": "systemd-boot-assets",
-        "rev": "3cce280116a74eb591e19c2784d9c40da2d7a43d",
-        "type": "github"
-      },
-      "original": {
-        "owner": "GustavoWidman",
-        "repo": "systemd-boot-assets",
         "type": "github"
       }
     },
@@ -466,11 +438,11 @@
         "nixpkgs-bench": "nixpkgs-bench"
       },
       "locked": {
-        "lastModified": 1798433017,
-        "narHash": "sha256-LyH6V60gWBFPqOM92isFXIsX+af8nhgfwoxuqUiCyjo=",
+        "lastModified": 1798876131,
+        "narHash": "sha256-awabme7dKpMPFgxl5zRg9DC3m2kcYm82jNf/SYsUsJw=",
         "owner": "GustavoWidman",
         "repo": "upstreamer",
-        "rev": "25ed210b19143f894191f754de9084af0b13a06a",
+        "rev": "87378e086ec2fa1439c7bcf133f7dbc8f3bc8be3",
         "type": "github"
       },
       "original": {

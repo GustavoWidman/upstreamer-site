@@ -148,8 +148,11 @@ fn is_dir(files: &BTreeSet<Vec<u8>>, key: &[u8]) -> bool {
 }
 
 /// `root/rel[0]/rel[1]..` with repeated and trailing slashes removed. `None` when a part has a
-/// `..` segment.
+/// `..` segment, or the root is empty.
 fn key(root: &[u8], rel: &[&[u8]]) -> Option<Vec<u8>> {
+    if root.is_empty() {
+        return None;
+    }
     let mut key = root.to_vec();
     while key.len() > 1 && key.ends_with(b"/") {
         key.pop();

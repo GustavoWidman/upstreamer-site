@@ -143,7 +143,9 @@ fn paths(ex: &Exchange) -> String {
 }
 
 fn candidates(probe: &FileProbe, ex: &mut Exchange) -> Vec<String> {
-    let root = probe.root.expand(ex);
+    let Some(root) = probe.root.expand(ex) else {
+        return Vec::new();
+    };
     let root = lossy(ex.arena.get(root));
     probe
         .paths
@@ -191,7 +193,8 @@ impl Before {
                     .iter()
                     .map(|(id, _)| {
                         let name = plan.var_names[usize::from(id.0)].to_string();
-                        (name, lossy(ex.var(*id).unwrap_or_default()).into())
+                        let value = ex.vars[usize::from(id.0)].map(|span| lossy(ex.arena.get(span)));
+                        (name, value.unwrap_or_default().into())
                     })
                     .collect();
                 json!({ "kind": "set", "vars": vars })

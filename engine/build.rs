@@ -65,6 +65,7 @@ const MODULES: &[Module] = &[
     whole("config/acme.rs"),
     whole("config/auth.rs"),
     whole("config/cache.rs"),
+    whole("config/forward.rs"),
     whole("config/trust.rs"),
     whole("config/toml.rs"),
     whole("config/toml/convert.rs"),
@@ -87,8 +88,8 @@ const MODULES: &[Module] = &[
          use crate::msg::{HeaderName, Known};
          use crate::plan::template::{Placeholder, Scope};
          use crate::plan::{
-             Action, Block, CLIENT_FIELDS, CachePlan, CachedProxy, DiskSpec, HeaderOp, ProxyPlan,
-             StoreSpec, Template, Terminal, client_field,
+             CLIENT_FIELDS, CachePlan, CachedProxy, DiskSpec, HeaderOp, ProxyPlan, StoreSpec,
+             Template, Terminal, client_field,
          };
          use crate::stand::aws_lc_rs;
          use std::sync::Arc;",
@@ -108,10 +109,10 @@ const MODULES: &[Module] = &[
             "fn addressed",
             "impl Site",
             "fn varying",
-            "fn invalidating",
         ],
         &[],
     ),
+    whole("plan/compile/forward.rs"),
     whole("plan/compile/key.rs"),
     whole("plan/compile/labels.rs"),
     whole("plan/compile/limit.rs"),
@@ -125,6 +126,7 @@ const MODULES: &[Module] = &[
         inside: &["text"],
         ..whole("plan/load.rs")
     },
+    whole("decimal.rs"),
     whole("exchange.rs"),
     whole("key.rs"),
     whole("limit.rs"),
@@ -153,16 +155,13 @@ const MODULES: &[Module] = &[
          pub(crate) use crate::stand::logins;
          use crate::body::RequestBody;
          use crate::exchange::{Auth, AuthResult, Exchange};
-         use crate::msg::{BadPath, Fields, Known, ResponseHead, Status};
+         use crate::msg::{BadPath, Fields, Known, ResponseHead, Status, folded, spells};
          use crate::pipeline::{self, Response};
          use crate::plan::{AuthPlan, Check, SitePlan};
          use crate::route::{self, Effects, Outcome};
          use crate::runtime::{Core, CoreSnapshot};",
         &[
             "struct Identity",
-            "fn folded",
-            "fn fold",
-            "fn spells",
             "impl Identity",
             "fn remove",
             "fn prepare",
@@ -174,14 +173,14 @@ const MODULES: &[Module] = &[
     ),
     items(
         "auth/forward.rs",
-        "use super::{Refusal, remove, spells};
+        "use super::{Refusal, remove};
          use crate::body::{Body, RequestBody};
          use crate::exchange::{ASpan, Auth, Exchange};
          use crate::interim::Interim;
          use crate::log::debug;
-         use crate::msg::{Fields, Known, ResponseHead};
+         use crate::msg::{Fields, Known, ResponseHead, spells};
          use crate::pipeline::Response;
-         use crate::plan::{CLIENT_FIELDS, ForwardPlan};
+         use crate::plan::{CLIENT_FIELDS, ForwardPlan, drop_respelled};
          use crate::proxy::ProxyError;
          use crate::runtime::{Core, CoreSnapshot};
          use crate::stand::tokio;
@@ -251,11 +250,11 @@ const MODULES: &[Module] = &[
          mod compressed;
          mod copy;
          pub(crate) mod policy;
-         mod purge;
+         pub(crate) mod purge;
          mod record;
          mod slices;
          pub(crate) use crate::stand::store::{self, Original};
-         pub(crate) use answer::{fetch, lookup};
+         pub(crate) use answer::{change, fetch, lookup, may_change};
          pub(crate) use copy::Filling;
          pub(crate) use slices::Slices;
          use crate::plan::{Plan, StoreSpec};
@@ -271,7 +270,13 @@ const MODULES: &[Module] = &[
         ],
         &[],
     ),
-    items("cache/purge.rs", "", &["fn split_url"], &[]),
+    items(
+        "cache/purge.rs",
+        "use crate::msg;
+         use std::borrow::Cow;",
+        &["fn split_url", "fn with_one_host"],
+        &[],
+    ),
     items("cache/compressed.rs", "", &["const KEY", "fn is_key"], &[]),
     items(
         "cache/copy.rs",
@@ -297,7 +302,7 @@ const MODULES: &[Module] = &[
          use crate::files::negotiate::{self, Conditional, RangeDecision, Validators};
          use crate::files::{FileBody, Source};
          use crate::interim::Interim;
-         use crate::msg::{Fields, Known, Method, ResponseHead, Status};
+         use crate::msg::{Fields, Known, Method, ResponseHead, Status, spells};
          use crate::observe::Started;
          use crate::pipeline::{self, Response};
          use crate::plan::{CachePlan, CachedProxy, ProxyPlan};
@@ -318,6 +323,8 @@ const MODULES: &[Module] = &[
             "struct Query",
             "fn lookup",
             "fn fetch",
+            "fn may_change",
+            "fn change",
             "fn is_safe",
             "struct Change",
             "impl Change",
@@ -415,6 +422,8 @@ const MODULES: &[Module] = &[
             "fn find",
             "fn body",
             "fn local",
+            "const CONTENT_RANGE_MAX",
+            "fn content_range",
             "fn fmt",
         ],
         &[],
@@ -429,7 +438,9 @@ const MODULES: &[Module] = &[
             "enum Encoding",
             "impl From for Encoding",
             "impl Encoding",
+            "const GZIP_LEVEL",
             "struct EncodingSet",
+            "impl Default for EncodingSet",
             "impl EncodingSet",
             "const MIN_LENGTH",
             "enum Decision",
@@ -449,10 +460,14 @@ const MODULES: &[Module] = &[
          use crate::plan::PassivePlan;
          use crate::proxy::pool::OriginLocal;
          use crate::upstream::Origin;
+         use std::sync::Arc;
          use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};",
         &[
             "const MAX_DOUBLINGS",
             "struct Health",
+            "struct Open",
+            "impl Drop for Open",
+            "const REPORT_EVERY",
             "impl Health",
             "enum Outcome",
             "fn observe",
@@ -471,6 +486,7 @@ const MODULES: &[Module] = &[
          use crate::upstream::balance::{self, Tried};
          use crate::upstream::health::{self, Outcome};
          use std::io;
+         mod http2;
          pub(crate) use crate::stand::pool;
          pub(crate) use crate::stand::body::Upgrade;",
         &[
@@ -490,27 +506,49 @@ const MODULES: &[Module] = &[
         &["forward"],
     ),
     items(
+        "proxy/http2.rs",
+        "use crate::exchange::Exchange;
+         use crate::msg::Known;
+         use crate::proto::h1::codec::OutFraming;
+         use crate::proto::h2::put_line;
+         use std::io::Write;",
+        &["fn write_request_head"],
+        &[],
+    ),
+    items(
         "proto/mod.rs",
         "pub(crate) mod h1 { pub(crate) mod client; pub(crate) mod codec; }
-         mod h2;
-         mod head;",
-        &["fn parse_length"],
+         pub(crate) mod h2;
+         mod head;
+         use crate::msg::spells;",
+        &["fn framing_alias", "fn parse_length"],
         &["intake"],
     ),
     items(
         "proto/h2/mod.rs",
-        "mod engine;
+        "mod client;
+         mod engine;
+         pub(crate) use client::{lines, put_line};
          pub(super) fn max_header_list() -> usize { engine::MAX_HEADER_LIST }",
         &[],
+        &[],
+    ),
+    items(
+        "proto/h2/client.rs",
+        "",
+        &["const LINE_HEAD", "fn put_line", "fn lines"],
         &[],
     ),
     items("proto/h2/engine.rs", "", &["const MAX_HEADER_LIST"], &[]),
     items(
         "proto/h1/codec.rs",
-        "use crate::msg::{Fields, Known, Method, RequestHead, Status, Version};
+        "use crate::decimal;
+         use crate::msg::{Fields, Known, Method, RequestHead, Status, Version};
+         use crate::proto::framing_alias;
          use std::mem::MaybeUninit;",
         &[
             "struct Limits",
+            "const MAX_HEADER_FIELDS",
             "const FIELD_SLOTS",
             "enum Framing",
             "enum Parsed",
@@ -526,7 +564,6 @@ const MODULES: &[Module] = &[
             "fn crlf_only",
             "fn version",
             "fn trim_ows",
-            "fn framing_alias",
             "fn copy_fields",
             "fn elements",
             "fn declared_framing",
@@ -536,13 +573,26 @@ const MODULES: &[Module] = &[
             "fn later_minor",
             "fn parse_request_head",
             "enum OutFraming",
-            "fn push_decimal",
             "fn push_field",
             "fn push_end_to_end",
             "fn push_upgrade",
             "fn push_framing",
             "fn write_request_head",
         ],
+        &[],
+    ),
+    items(
+        "forward/mod.rs",
+        "pub(crate) mod proxy_protocol;",
+        &[],
+        &[],
+    ),
+    whole("forward/proxy_protocol.rs"),
+    items("net/mod.rs", "pub(crate) mod listen;", &[], &[]),
+    items(
+        "net/listen.rs",
+        "use crate::plan::ListenerKind;",
+        &["enum SocketKind", "impl SocketKind"],
         &[],
     ),
     items(
@@ -566,6 +616,7 @@ const MODULES: &[Module] = &[
             "const CLASSES",
             "enum Cause",
             "impl Cause",
+            "mod forward",
         ],
         &[],
     ),
@@ -637,15 +688,18 @@ const ROOT: &[(&str, &str)] = &[
     ("auth", "auth.rs"),
     ("cache", "cache/mod.rs"),
     ("config", "config/mod.rs"),
+    ("decimal", "decimal.rs"),
     ("discover", "discover/mod.rs"),
     ("encode", "encode.rs"),
     ("exchange", "exchange.rs"),
     ("files", "files/mod.rs"),
+    ("forward", "forward/mod.rs"),
     ("key", "key.rs"),
     ("library", "lib.rs"),
     ("limit", "limit.rs"),
     ("metrics", "metrics/mod.rs"),
     ("msg", "msg.rs"),
+    ("net", "net/mod.rs"),
     ("pipeline", "pipeline.rs"),
     ("plan", "plan/mod.rs"),
     ("program", "main.rs"),
@@ -666,16 +720,29 @@ const PINS: &[(&str, &str, &str, &str)] = &include!("pins.rs");
 /// library calls no path absolute on wasm32-unknown-unknown.
 const ABSOLUTE: (&str, &str) = (".is_absolute()", ".has_root()");
 
-/// What else is changed in what is copied, by file. The sizes of a response cache are as wide
-/// here as where the program runs: one on disk is easily larger than the 4 GiB that a `usize` of
-/// wasm32 counts.
-const WIDER: &[(&str, &[(&str, &str)])] = &[
+/// What else is changed in what is copied, by file.
+///
+/// The sizes of a response cache are as wide here as where the program runs: one on disk is easily
+/// larger than the 4 GiB that a `usize` of wasm32 counts.
+///
+/// A plan keeps the names of its sites, steps and variables, by which a page points at them.
+/// Upstreamer needs none of them once a config is compiled.
+const EDITS: &[(&str, &[(&str, &str)])] = &[
     (
         "plan/mod.rs",
         &[
             ("pub max_object: usize", "pub max_object: u64"),
             ("pub size: usize", "pub size: u64"),
             ("pub memory: usize", "pub memory: u64"),
+            (
+                "struct SitePlan {\n",
+                "struct SitePlan {\n    pub name: Box<str>,\n",
+            ),
+            (
+                "struct Step {\n",
+                "struct Step {\n    pub name: Option<Box<str>>,\n",
+            ),
+            ("#[cfg(test)]\n    pub var_names", "pub var_names"),
         ],
     ),
     (
@@ -684,6 +751,48 @@ const WIDER: &[(&str, &[(&str, &str)])] = &[
             ("cache_bytes: usize", "cache_bytes: u64"),
             ("disk_bytes: usize", "disk_bytes: u64"),
         ],
+    ),
+    (
+        "plan/compile.rs",
+        &[
+            ("#[cfg(test)]\n        var_names", "var_names"),
+            (
+                "        SitePlan {\n            headers: std::mem::take",
+                "        SitePlan {\n            name: site.name.as_str().into(),\n            headers: std::mem::take",
+            ),
+            (
+                "Step { when, action }",
+                "Step { name: step.name.as_deref().map(Into::into), when, action }",
+            ),
+            (
+                "    Step {\n        when: Some(",
+                "    Step {\n        name: Some(\"acme_challenge\".into()),\n        when: Some(",
+            ),
+            (
+                "        Step {\n            when: None,",
+                "        Step {\n            name: Some(\"not_found\".into()),\n            when: None,",
+            ),
+            (
+                "steps.push(Step {\n",
+                "steps.push(Step {\n        name: Some(\"redirect_http\".into()),\n",
+            ),
+            (
+                "    ];\n    SitePlan {\n",
+                "    ];\n    SitePlan {\n        name: TOKENS_SITE.into(),\n",
+            ),
+            (
+                "    });\n    SitePlan {\n",
+                "    });\n    SitePlan {\n        name: REDIRECT_SITE.into(),\n",
+            ),
+        ],
+    ),
+    (
+        "proxy/http2.rs",
+        &[("fn write_request_head", "pub(super) fn write_request_head")],
+    ),
+    (
+        "cache/purge.rs",
+        &[("pub(super) fn with_one_host", "pub(crate) fn with_one_host")],
     ),
     (
         "plan/compile/cache.rs",
@@ -760,10 +869,10 @@ fn main() {
         match carve(module, &parsed[module.file], &here) {
             Ok(text) => {
                 let mut text = text.replace(ABSOLUTE.0, ABSOLUTE.1);
-                let wider = WIDER.iter().filter(|(file, _)| *file == module.file);
-                for (from, to) in wider.flat_map(|(_, changes)| *changes) {
+                let edits = EDITS.iter().filter(|(file, _)| *file == module.file);
+                for (from, to) in edits.flat_map(|(_, changes)| *changes) {
                     if !text.contains(from) {
-                        problems.push(format!("src/{} has no `{from}` to widen", module.file));
+                        problems.push(format!("src/{} has no `{from}` to change", module.file));
                     }
                     text = text.replace(from, to);
                 }
@@ -855,6 +964,7 @@ fn label(item: &syn::Item) -> Option<String> {
         I::Const(i) => format!("const {}", i.ident),
         I::Static(i) => format!("static {}", i.ident),
         I::Enum(i) => format!("enum {}", i.ident),
+        I::Mod(i) => format!("mod {}", i.ident),
         I::Struct(i) => format!("struct {}", i.ident),
         I::Type(i) => format!("type {}", i.ident),
         I::Trait(i) => format!("trait {}", i.ident),

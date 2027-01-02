@@ -2,7 +2,13 @@
 
 use super::*;
 
-pub(crate) fn wrap(encoding: Encoding, body: Body, head: &mut ResponseHead, _: bool) -> Body {
+pub(crate) fn wrap(
+    encoding: Encoding,
+    _: u8,
+    body: Body,
+    head: &mut ResponseHead,
+    _: bool,
+) -> Body {
     if !encoding.dynamic() {
         return body;
     }

@@ -7,16 +7,28 @@ use crate::msg::ResponseHead;
 use crate::plan::{BalancePlan, ProxyPlan};
 use crate::play::tape;
 use crate::proto::h1::client;
+use serde_json::Value;
 
-/// Writes the request as an origin gets it to the exchange's `out`.
-pub(crate) fn write_head(ex: &mut Exchange, plan: &ProxyPlan, body: &RequestBody<'_>) {
+/// The request as an origin gets it.
+pub(crate) fn sent_head(ex: &mut Exchange, plan: &ProxyPlan, body: &RequestBody<'_>) -> Value {
     let upgrade = wants_upgrade(ex);
     let received = ex.req.fields.checkpoint();
     ex.req
         .fields
         .append_own(b"via", Known::Other, via(ex.req.version));
-    client::write_request_head(ex, plan, body.framing(), upgrade);
+    let head = match plan.http2 {
+        true => {
+            client::edit_request(ex, plan);
+            http2::write_request_head(ex, body.framing());
+            tape::http2_head(&ex.out)
+        }
+        false => {
+            client::write_request_head(ex, plan, body.framing(), upgrade);
+            tape::http1_head(&ex.out)
+        }
+    };
     ex.req.fields.rollback(received);
+    head
 }
 
 pub(crate) async fn forward(
@@ -31,7 +43,7 @@ pub(crate) async fn forward(
     if !Allowance::admits(ex.pending.max_body, &body) {
         return Err(ProxyError::BodyTooLarge);
     }
-    write_head(ex, plan, &body);
+    let head = sent_head(ex, plan, &body);
     let key = match plan.to {
         Target::Pool(id) => match &snap.plan.pools[usize::from(id.0)].balance {
             BalancePlan::Hash(key) => crate::route::key_text(key, ex),
@@ -39,7 +51,7 @@ pub(crate) async fn forward(
         },
         Target::Origin(_) => None,
     };
-    tape::forwarded(plan.to, &ex.out, key);
+    tape::forwarded(plan.to, head, key);
     let up = &*snap.upstreams;
     let mut attempts = Attempts::new(plan.to);
     loop {
