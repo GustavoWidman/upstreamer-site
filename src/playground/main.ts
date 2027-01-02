@@ -320,7 +320,14 @@ function run(report: Extract<Report, { ok: true }>, text: string): void {
   now = running(report, text, now);
   traffic.load(now.map);
   if (text === main) verdict(report.summary, report.warnings);
-  site = Math.min(site, now.sites.length - 1);
+  const bare = now.sites.length === 0;
+  page.toggleAttribute("data-bare", bare);
+  if (bare) {
+    verdictBox.append(paragraph("forwards are checked here, and only requests are drawn", "help"));
+    courses = [];
+    traffic.clear();
+  }
+  site = Math.max(0, Math.min(site, now.sites.length - 1));
   wheels.clear();
   origins.clear();
   for (const { rows } of now.sites) {

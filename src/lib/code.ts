@@ -108,8 +108,9 @@ const copyButton = () =>
 
 /**
  * Puts each block of code in a figure with a button that copies it. A TOML example marked
- * `playground` gets a link that opens the whole config it stands for, and one marked `error`
- * gets the message upstreamer has for it, with the wrong word marked.
+ * `playground` gets a link that opens the whole config it stands for, if that has a site whose
+ * requests the playground can draw. One marked `error` gets the message upstreamer has for it, with
+ * the wrong word marked.
  */
 export const figures: ShikiTransformer = {
   name: "figures",
@@ -146,9 +147,10 @@ export const figures: ShikiTransformer = {
     const { mistake } = this.meta as { mistake?: Mistake };
     const caption: Element[] = [];
     if (mistake) caption.push(element("p", { class: "verdict" }, mistake.message));
-    if (marks.includes("playground")) {
+    const whole = wholeConfig(this.source);
+    if (marks.includes("playground") && /^\[\[sites\]\]/m.test(whole)) {
       const open = mistake ? "fix it in the playground" : "open in the playground";
-      caption.push(element("a", { href: linkTo(wholeConfig(this.source)) }, open));
+      caption.push(element("a", { href: linkTo(whole) }, open));
     }
     root.children = [
       element(
