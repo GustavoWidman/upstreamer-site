@@ -48,6 +48,8 @@ routes = [
 | Caddyfile | upstreamer |
 |---|---|
 | `reverse_proxy a b` | `proxy.to = ["http://a", "http://b"]` |
+| `reverse_proxy h2c://a` | [`proxy = { to = "http://a", http2 = true }`](/docs/grpc) |
+| `layer4`, from the caddy-l4 plugin | [`[[forwards]]`](/docs/forwards) |
 | `lb_policy least_conn` | `proxy.balance = "leastRequests"` |
 | `lb_policy cookie` | `proxy.balance.hash = "{cookie.name}"`, on a cookie your app sets |
 | `health_uri /healthz` | `proxy.health.active = { path = "/healthz" }` |

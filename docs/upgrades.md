@@ -18,6 +18,7 @@ The running process sees that its program file has changed. It starts the new pr
 
 - No connection is refused, and no request fails.
 - WebSockets to an `http://` origin move to the new process and stay open. Those to an `https://` origin are closed after the shutdown timeout, 10 seconds by default.
+- Forwarded TCP connections move too. A [UDP forward](/docs/forwards#udp) loses no datagram, but its origin hears from each client on another port.
 - If the new program does not start or rejects the config, it is stopped before it has taken any connection. The reload fails, and the old process serves on.
 
 If you wrote the systemd unit yourself, it must say `Type=notify-reload` or `Type=notify`, as [the one in this guide](/docs/service) does. With `Type=simple`, which is also what a unit without a `Type` gets, systemd is not told about the new process, and would stop the service when the old one exits. So the reload fails there, and the old process serves on until you restart the service.

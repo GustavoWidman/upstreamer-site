@@ -69,6 +69,8 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 | `location ~ ^/u/(\d+)$` | `when.pathRegex = '^/u/(\d+)$'`, with the group as `{re.1}` |
 | `proxy_pass http://app;` | `proxy = "http://…"` |
 | `proxy_pass http://app/;` under `/api/` | `stripPrefix = "/api"`, then `proxy` |
+| `grpc_pass grpc://app;` | [`proxy = { to = "http://…", http2 = true }`](/docs/grpc) |
+| `stream { server { … } }` | [`[[forwards]]`](/docs/forwards) |
 | `upstream` with several `server` | `proxy.to = ["…", "…"]` |
 | `least_conn`, `ip_hash` | `proxy.balance = "leastRequests"`, `proxy.balance.hash = "{remote_host}"` |
 | `max_fails`, `fail_timeout` | `proxy.health.passive = { maxFails, cooldown }` |

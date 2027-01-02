@@ -10,6 +10,8 @@ export const PARTS: Record<string, PartName> = {
   https: "seal",
   "static-files": "files",
   "load-balancing": "manifold",
+  grpc: "proxy",
+  forwards: "coupling",
   caching: "accumulator",
   "forward-auth": "check",
   "basic-auth": "check",

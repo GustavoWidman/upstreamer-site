@@ -20,20 +20,21 @@ name = "example"
 hosts = ["example.com"]
 `;
 
-const ANY_SITE = /^\[\[sites\]\]/m;
+const SITE_OR_FORWARD = /^\[\[(sites|forwards)\]\]/m;
 const VERSION = /^version\s*=/m;
 
 /**
  * The whole config an example stands for:
  *
  * - with a `version`, it is one already;
- * - with `[[sites]]` or a top-level key, only the version is missing, and a site if it has none;
+ * - with `[[sites]]` or `[[forwards]]`, only the version is missing;
+ * - with a top-level key, the version and a site are;
  * - anything else is the inside of one site.
  */
 export function wholeConfig(example: string): string {
   const text = `${example.trim()}\n`;
   if (VERSION.test(text)) return text;
-  if (ANY_SITE.test(text)) return `version = 1\n\n${text}`;
+  if (SITE_OR_FORWARD.test(text)) return `version = 1\n\n${text}`;
   if (setsTopLevel(text)) {
     return `version = 1\n${text}\n${SITE}routes = [{ respond = { body = "hello\\n" } }]\n`;
   }
