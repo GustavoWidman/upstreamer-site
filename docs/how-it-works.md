@@ -11,7 +11,7 @@ A request never pays for a feature you left out. A config without a rate limit h
 
 ## One thread per core
 
-Each CPU core runs one thread with its own listening socket, its own connections to your origins, and its own buffers. The kernel spreads new connections over the threads, and a connection stays on its thread until it closes. The threads share little more than the plan, which never changes, so one thread rarely waits for another.
+Each CPU core runs one thread with its own listening socket, its own connections to your origins, and its own buffers. The kernel spreads new connections over the threads, and a thread that got too many passes new ones on before it starts on them. From then on, a connection stays on its thread until it closes. The threads share little more than the plan, which never changes, so one thread rarely waits for another.
 
 This has a visible consequence. `leastRequests` and `p2c` count the requests in flight on their own thread, not on the whole server. Rate limits and the [response cache](/docs/caching) are the exceptions. A limit is exact over all threads, and what one thread stored answers requests on every other.
 
@@ -24,6 +24,8 @@ HTTP/1.1, HTTP/2, and HTTP/3 each fill in the same request and then run the same
 ## Bodies pass through
 
 upstreamer does not collect a request or a response before it sends it on. A cached step keeps a copy as the response goes by. A file on a plain connection goes from the disk to the socket inside the kernel. This also explains the retry rule. A body that was not kept cannot be sent twice, so a request whose body has started is never retried.
+
+A [forward](/docs/forwards) goes further. On Linux, a large transfer moves from one connection to the other inside the kernel, and upstreamer never sees the bytes.
 
 ## A reload is a new plan
 
