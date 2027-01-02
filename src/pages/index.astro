@@ -161,8 +161,9 @@ const { pages, cache } = numbersOf(benchmarks());
         <div class="text">
           <h2 data-words>one blade per cpu, on one hub.</h2>
           <p data-words>
-            the blades are threads, one on each cpu, each with its own sockets and connection pools.
-            the hub is the compiled config. they share little more than that, and it never changes.
+            the blades are threads, one for each cpu, each with its own sockets and connection
+            pools. the hub is the compiled config. they share little more than that, and it never
+            changes.
           </p>
           <p class="note" data-cores data-words></p>
         </div>
