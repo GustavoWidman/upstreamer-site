@@ -371,7 +371,7 @@ impl Mapper<'_> {
                 ("requestHeaders", names(headers), edits(headers).into())
             }
             Action::Encode(encodings) => {
-                let encodings: Vec<&str> = encodings.iter().copied().map(encoding).collect();
+                let encodings: Vec<&str> = encodings.iter().map(|coding| encoding(coding.name)).collect();
                 ("encode", encodings.join(", "), json!(encodings))
             }
             Action::Routes(steps) => ("routes", count(steps.len(), "step"), Value::Null),
@@ -531,7 +531,7 @@ impl Mapper<'_> {
         let compiled = match compiled.map(|step| &step.action) {
             Some(plan::Action::Answer(Terminal::Proxy(proxy), _)) => Some((proxy, None)),
             Some(plan::Action::Answer(Terminal::Cached(cached), _)) => {
-                Some((&cached.proxy, cached.cache.as_ref()))
+                Some((&cached.proxy, Some(&cached.cache)))
             }
             _ => None,
         };

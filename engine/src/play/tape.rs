@@ -6,6 +6,7 @@ use crate::msg::{ResponseHead, Status};
 use crate::plan::{BasicPlan, OriginId, Target};
 use crate::play::json;
 use crate::play::map::origin_id;
+use crate::proto::h2::lines;
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 
@@ -42,7 +43,7 @@ pub(crate) struct Cached {
 /// One proxy step's work.
 pub(crate) struct Forward {
     pub to: Target,
-    pub head: Vec<u8>,
+    pub head: Value,
     /// The hash policy's key.
     pub key: Option<String>,
     /// The origins tried, and whether each refused the connection.
@@ -90,11 +91,11 @@ pub(crate) fn did(at: usize, did: Value) {
     });
 }
 
-pub(crate) fn forwarded(to: Target, head: &[u8], key: Option<String>) {
+pub(crate) fn forwarded(to: Target, head: Value, key: Option<String>) {
     TAPE.with_borrow_mut(|tape| {
         tape.phase().forward = Some(Forward {
             to,
-            head: head.to_vec(),
+            head,
             key,
             attempts: Vec::new(),
         });
@@ -113,7 +114,7 @@ pub(crate) fn attempt(origin: OriginId, refused: bool) {
 /// goes on with, if it does.
 pub(crate) fn asked(
     server: OriginId,
-    head: &[u8],
+    head: Value,
     answer: Option<&ResponseHead>,
     status: Status,
     copies: Vec<(String, Option<String>)>,
@@ -131,7 +132,7 @@ pub(crate) fn asked(
     let mut did = json!({
         "kind": "forwardAuth",
         "origin": origin_id(server),
-        "ask": request_head(head),
+        "ask": head,
         "answer": fields.map(|fields| json!({ "status": status.code(), "headers": fields })),
         "result": result.name(),
         "copies": copies,
@@ -204,13 +205,30 @@ pub(crate) fn lossy(bytes: &[u8]) -> String {
 }
 
 /// A request head as it goes over the wire.
-pub(crate) fn request_head(raw: &[u8]) -> Value {
+pub(crate) fn http1_head(raw: &[u8]) -> Value {
     let raw = lossy(raw);
     let mut lines = raw.split("\r\n");
     let mut line = lines.next().unwrap_or_default().split(' ');
     let (method, target) = (line.next(), line.next());
     let headers: Vec<(&str, &str)> = lines.filter_map(|line| line.split_once(": ")).collect();
     json!({ "method": method, "target": target, "headers": headers, "raw": raw })
+}
+
+/// A request on a stream, one field to a line, as `write_request_head` leaves it.
+pub(crate) fn http2_head(written: &[u8]) -> Value {
+    let fields: Vec<(String, String)> = lines(written)
+        .map(|(name, value, _)| (lossy(name), lossy(value)))
+        .collect();
+    let pseudo = |name: &str| fields.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
+    let raw: String = fields.iter().map(|(n, v)| format!("{n}: {v}\r\n")).collect();
+    let headers: Vec<(&str, &str)> = fields
+        .iter()
+        .filter(|(name, _)| !name.starts_with(':'))
+        .map(|(name, value)| (&**name, &**value))
+        .collect();
+    json!({
+        "method": pseudo(":method"), "target": pseudo(":path"), "headers": headers, "raw": raw,
+    })
 }
 
 /// Header fields as `[name, value]` pairs.

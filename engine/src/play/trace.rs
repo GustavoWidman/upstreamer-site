@@ -285,7 +285,6 @@ fn traced(plan: Arc<Plan>, map: &Value, request: &Request, now: i64) -> Value {
     }
     let conn = ConnInfo {
         remote: request.client,
-        local_port: key.addr.port(),
         scheme: if request.https {
             Scheme::Https
         } else {
@@ -680,10 +679,16 @@ impl View<'_> {
         let steps = named::steps(self.plan);
         let step = outcome["step"].as_str().and_then(|step| steps.get(step));
         outcome["cache"] = match step.map(|step| &step.action) {
-            Some(Action::Answer(Terminal::Cached(plan), _)) => plan.cache.as_ref().map(|rules| {
+            Some(Action::Answer(Terminal::Cached(plan), _)) => {
                 let answered = outcome["failed"].is_null();
-                cache::outcome(rules, self.ex, self.has_body, cached, answered)
-            }),
+                Some(cache::outcome(
+                    &plan.cache,
+                    self.ex,
+                    self.has_body,
+                    cached,
+                    answered,
+                ))
+            }
             _ => None,
         }
         .into();
@@ -707,7 +712,7 @@ impl View<'_> {
             outcome["upstream"] = Value::Null;
             return;
         };
-        outcome["upstream"] = tape::request_head(&forward.head);
+        outcome["upstream"] = forward.head.clone();
         let tried = |attempts: &[(OriginId, bool)]| -> Vec<Value> {
             let one = |(id, refused): &(OriginId, bool)| json!({ "origin": origin_id(*id), "refused": refused });
             attempts.iter().map(one).collect()

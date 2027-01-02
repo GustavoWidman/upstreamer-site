@@ -51,7 +51,16 @@ pub(crate) fn check_text(
         )]));
     }
     let (plan, warnings) = match compile::compile(&config, sources, 0) {
-        Ok((plan, warnings)) => (plan, in_config(warnings)),
+        Ok((plan, mut warnings)) => {
+            if config.sites.is_empty() && config.forwards.is_empty() {
+                let message = "nothing is served: add a site or a forward";
+                warnings.push(Diagnostic {
+                    severity: Severity::Warning,
+                    ..Diagnostic::error(Some(path), "", message)
+                });
+            }
+            (plan, in_config(warnings))
+        }
         Err(diagnostics) => return Err(in_config(diagnostics)),
     };
     let sites = &plan.sites[..plan.user_sites as usize];
@@ -78,6 +87,7 @@ pub(crate) fn check_text(
     };
     let report = crate::CheckReport {
         sites: sites.len(),
+        forwards: plan.forwards().count(),
         steps: sites
             .iter()
             .map(|s| {

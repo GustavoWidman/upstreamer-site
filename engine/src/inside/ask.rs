@@ -25,13 +25,13 @@ pub(crate) mod proxy {
         _: &mut Interim<'_>,
         resp: &mut Response,
     ) -> Result<(), ProxyError> {
-        crate::proxy::write_head(ask, plan, &body);
+        let sent = crate::proxy::sent_head(ask, plan, &body);
         let Target::Origin(server) = plan.to else {
             unreachable!("an auth step names one server");
         };
         if core.down.contains(&server) {
             let error = ProxyError::Dial(io::ErrorKind::ConnectionRefused.into());
-            tape::asked(server, &ask.out, None, error.status(), Vec::new());
+            tape::asked(server, sent, None, error.status(), Vec::new());
             return Err(error);
         }
         let told = core.auth.iter().find(|(id, _)| *id == server);
@@ -41,7 +41,7 @@ pub(crate) mod proxy {
             200..=299 => copied(step(snap, plan), &head),
             _ => Vec::new(),
         };
-        tape::asked(server, &ask.out, Some(&head), status, copies);
+        tape::asked(server, sent, Some(&head), status, copies);
         *resp = Response {
             head,
             body: Body::Empty,
