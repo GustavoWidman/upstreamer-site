@@ -42,7 +42,16 @@ To compress responses as they are sent, add an `encode` step:
 
 ```toml
 routes = [
-  { encode = ["zstd", "br", "gzip"] },
+  { encode = ["zstd", "gzip"] },
+  { files.root = "/srv/www" },
+]
+```
+
+gzip runs at level 1, as it does in nginx. A higher level makes smaller responses and costs more CPU, up to 9:
+
+```toml
+routes = [
+  { encode = ["zstd", { gzip = 6 }] },
   { files.root = "/srv/www" },
 ]
 ```

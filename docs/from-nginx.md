@@ -88,7 +88,8 @@ The redirect, the forwarded headers, and the WebSocket upgrade are defaults.
 | `limit_req` | `limit = { rate = "10/s", burst = 20 }` |
 | `client_max_body_size 10m` | `maxBody = "10MiB"`. Unlike nginx, which stops at 1 MB, upstreamer has [no limit](/docs/body-limits) until you set one |
 | `try_files $uri /index.html` | `tryFiles = { root, paths = ["{path}", "/index.html"] }` |
-| `gzip on` | `encode = ["zstd", "br", "gzip"]` |
+| `gzip on` | `encode = ["zstd", "gzip"]` |
+| `gzip_comp_level 6` | `encode = ["zstd", { gzip = 6 }]`. The default is 1, as in nginx |
 | `gzip_static on` | `files.precompressed = ["gzip"]` |
 | `add_header … always` | `headers = { … }` |
 | `error_page 502 /502.html` | [`errors`](/docs/errors) |
