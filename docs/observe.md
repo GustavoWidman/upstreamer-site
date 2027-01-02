@@ -15,7 +15,7 @@ listen = ["127.0.0.1:9100"]
 routes = [{ when.path = "/metrics", metrics = {} }]
 ```
 
-You get requests and durations per site and route, responses and failures per origin, origin health, TLS handshakes, open connections, rate limit rejections, what an auth server decided, and what the [response cache](/docs/caching) answered. The reference lists [every metric](/docs/config#metrics).
+You get requests and durations per site and route, responses and failures per origin, origin health, TLS handshakes, open connections, rate limit rejections, what an auth server decided, what the [response cache](/docs/caching) answered, and the connections and bytes of each [forward](/docs/forwards). The reference lists [every metric](/docs/config#metrics).
 
 Requests are counted under the nearest step with a `name`, so name the steps you want to tell apart:
 

@@ -9,7 +9,7 @@ The shortest form names one origin:
 routes = [{ proxy = "http://127.0.0.1:3000" }]
 ```
 
-Write `https://` to speak TLS to the origin. WebSockets, streamed bodies, and server-sent events pass through with no setting.
+Write `https://` to speak TLS to the origin. WebSockets, streamed bodies, and server-sent events pass through with no setting. An app that speaks [gRPC](/docs/grpc) needs one more word.
 
 ## Send part of a site to another app
 

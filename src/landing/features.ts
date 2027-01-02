@@ -14,8 +14,13 @@ export const FEATURES: Feature[] = [
   { part: "bell", says: "http/3 by default, beside http/1.1 and http/2", href: "/docs/https" },
   {
     part: "rotor",
-    says: "websockets, streamed bodies, retries, health checks",
+    says: "websockets, grpc, streamed bodies, retries, health checks",
     href: "/docs/proxy",
+  },
+  {
+    part: "manifold",
+    says: "plain tcp and udp, for a database, ssh or a vpn",
+    href: "/docs/forwards",
   },
   { part: "housing", says: "certificates it gets and renews itself", href: "/docs/https" },
   {

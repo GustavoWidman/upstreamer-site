@@ -9,6 +9,8 @@ export const DOCS = [
       "https",
       "static-files",
       "load-balancing",
+      "grpc",
+      "forwards",
       "caching",
       "forward-auth",
       "basic-auth",
