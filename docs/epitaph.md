@@ -49,7 +49,7 @@ On Linux, the build for Epitaph finds no queues, says so, and works as the Linux
 
 ## On NixOS
 
-Epitaph's module adds a second system beside your NixOS, with the same files. upstreamer's module puts the right build in each, so your sites stay as they are:
+Epitaph's module replaces the kernel of your NixOS and leaves the rest. upstreamer's module sees that and takes the build for Epitaph, so your sites stay as they are:
 
 ```nix
 {
@@ -61,7 +61,6 @@ Epitaph's module adds a second system beside your NixOS, with the same files. up
       modules = [
         upstreamer.nixosModules.default
         epitaph.nixosModules.default
-        { boot.epitaph.enable = true; }
         ./configuration.nix
       ];
     };
@@ -69,10 +68,10 @@ Epitaph's module adds a second system beside your NixOS, with the same files. up
 }
 ```
 
-Switch, then restart. NixOS stays in the boot menu, and the machine returns to it by itself when Epitaph does not come up.
+Run `nixos-rebuild boot`, then restart. A machine on Linux cannot switch to Epitaph while it runs. The generations from before stay in the boot menu with their Linux, and the machine returns to the last of them by itself when Epitaph does not come up.
 
 Epitaph is young. It has booted on one kind of real machine so far, an Arm server in a cloud. Read [what it needs](https://github.com/GustavoWidman/epitaph-os/blob/main/docs/installed.md#requirements) first, and have another way to reset the machine.
 
-With `kubernetes.enable`, both systems get the build for Kubernetes, which is a Linux program.
+With `kubernetes.enable`, upstreamer's module takes the build for Kubernetes, which is a Linux program.
 
 To look around Epitaph without a machine for it, `nix run github:GustavoWidman/epitaph-os` starts one in QEMU, on Linux or a Mac.

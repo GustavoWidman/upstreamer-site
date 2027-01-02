@@ -68,6 +68,18 @@ Without `tls.acme`, each virtual host gets a certificate from `security.acme` ov
 
 Routes take the same steps as [the config reference](/docs/config). Load balancing, health checks, and rate limits are keys of a step, so they need no options of their own. `services.upstreamer.settings` takes any top-level key.
 
+[Forwards](/docs/forwards) have an option of their own. The firewall stays closed for them until you say otherwise:
+
+```nix
+{
+  services.upstreamer.forwards.postgres = {
+    listen = [ "0.0.0.0:5432" ];
+    to = "10.0.0.5:5432";
+    openFirewall = true;
+  };
+}
+```
+
 ## On Epitaph's kernel
 
-A machine that runs [Epitaph](/docs/epitaph) beside NixOS gets a build made for that kernel, which answers more requests on the same CPU. The module picks it by itself.
+There is a build made for [Epitaph](/docs/epitaph), which answers more requests on the same CPU. On a machine that runs that kernel, the module picks it by itself.
